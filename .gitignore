@@ -1,0 +1,17 @@
+dist/
+
+# Class meeting links are private: never commit them
+meeting-links.local.json
+calendar.local.json
+
+# Local agent settings, logs and research
+.claude/
+.agents/
+.codex/
+*.log
+
+# Local dashboard build leftovers
+Homeroom/build/
+Homeroom/edge-profile/
+Homeroom/mock.html
+*.tsbuildinfo

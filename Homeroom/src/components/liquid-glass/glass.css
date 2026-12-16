@@ -1,0 +1,5 @@
+/* Only the Tailwind utilities the vendored glass files use: no preflight, and only this folder
+   is scanned, so nothing else in the dashboard picks up Tailwind. */
+@import "tailwindcss/theme.css" layer(theme) source(none);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./";

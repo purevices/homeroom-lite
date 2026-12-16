@@ -1,0 +1,26 @@
+/* The powers' layer: over the theme's ambient layer, under the power wheel. Never takes input. */
+.layer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 6;
+  pointer-events: none;
+}
+
+/* While a power is on, a clear sheet takes the cursor so a press plays the power, not a click. */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  display: none;
+  cursor: none;
+  touch-action: none;
+}
+.sheet[data-on] {
+  display: block;
+}
+/* Alt held: clicks go through to the app, with the system cursor. */
+.sheet[data-pass] {
+  pointer-events: none;
+}

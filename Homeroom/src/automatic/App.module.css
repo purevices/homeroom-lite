@@ -1,0 +1,121 @@
+/* The Root-style shell: top bar across, then rail, class list, main panel and side panel.
+   The list and side panel dock when there is room and float over the main panel when not. */
+.shell {
+  --list-col: 0px;
+  --side-col: 0px;
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--topbar) minmax(0, 1fr);
+  grid-template-columns: var(--rail) var(--list-col) minmax(0, 1fr) var(--side-col);
+  grid-template-areas:
+    "top top top top"
+    "rail list main side";
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+}
+.shell[data-list="dock"] {
+  --list-col: var(--list);
+}
+.shell[data-side="dock"] {
+  --side-col: var(--side);
+}
+
+/* Floating panels: the panels own their styles; :global ids let the shell move them. */
+.shell[data-list="overlay"] :global(#class-list),
+.shell[data-side="overlay"] :global(#status-panel) {
+  position: absolute;
+  grid-area: auto; /* place against the whole shell, not the collapsed grid column */
+  top: var(--topbar);
+  bottom: 0;
+  z-index: 3;
+  background: var(--glass-panel);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-float);
+  animation: panel-in var(--duration-spring) var(--spring-smooth);
+}
+.shell[data-list="overlay"] :global(#class-list) {
+  left: var(--rail);
+  width: min(var(--list), calc(100vw - var(--rail)));
+  --from: -16px;
+}
+.shell[data-side="overlay"] :global(#status-panel) {
+  right: 0;
+  width: min(var(--side), 100vw);
+  --from: 16px;
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
+}
+.scrim {
+  position: absolute;
+  inset: var(--topbar) 0 0 var(--rail);
+  z-index: 2;
+  background: var(--scrim);
+  animation: scrim-in var(--duration-base) var(--ease);
+}
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+/* Channel-style header: # Tuesday, or the page name. */
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  height: var(--topbar);
+  padding: 0 var(--space-4) 0 var(--space-6);
+  border-bottom: 1px solid var(--border);
+}
+.headIcon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--text-dim);
+}
+.headTitle {
+  overflow: hidden;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.headActions {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-6);
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-active) transparent;
+}
+
+@media (max-width: 560px) {
+  .page {
+    padding: var(--space-4);
+  }
+  .head {
+    padding-left: var(--space-4);
+  }
+}

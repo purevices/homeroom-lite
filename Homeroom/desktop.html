@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'self' https://api.github.com; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #000;
+        color-scheme: dark;
+      } /* painted before any script: no white flash */
+      html {
+        overflow: hidden;
+        scrollbar-width: none;
+      }
+      header,
+      [data-drag-handle] {
+        app-region: drag;
+      }
+      header button,
+      header a,
+      header input {
+        app-region: no-drag;
+      }
+      @font-face {
+        font-family: Inter;
+        src: url("./fonts/Inter-Latin.woff2") format("woff2");
+        font-weight: 400 800;
+        font-display: swap;
+      }
+    </style>
+    <title>Homeroom</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/desktop.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,190 @@
+.list {
+  grid-area: list;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-2) var(--space-4);
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-active) transparent;
+}
+
+.heading {
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.days,
+.classes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.days {
+  display: grid;
+  gap: var(--space-1);
+}
+.classes {
+  overflow: hidden;
+}
+
+/* A day row works like a voice channel: mark, name, count underneath. */
+.day {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "mark name badge chevron"
+    "mark count count chevron";
+  align-items: center;
+  column-gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    scale var(--duration-spring) var(--spring);
+}
+.day:hover {
+  background: var(--surface-hover);
+}
+.day:active {
+  background: var(--surface-active);
+  scale: 0.98;
+}
+.day[aria-current="date"] {
+  background: var(--surface);
+}
+/* A tear-off calendar page: the month on a band across the top, the date under it. */
+.dayMark {
+  grid-area: mark;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+  width: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  text-align: center;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+.calMonth {
+  line-height: var(--leading-body);
+  background: var(--surface-active);
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+.calDate {
+  padding-bottom: var(--space-1);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+.day[aria-current="date"] .dayMark {
+  border-color: var(--accent-line);
+}
+.day[aria-current="date"] .calMonth {
+  background: var(--accent-solid);
+  color: var(--bg);
+}
+.dayName {
+  grid-area: name;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.dayCount {
+  grid-area: count;
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chevron {
+  grid-area: chevron;
+  width: 16px;
+  height: 16px;
+  color: var(--text-dim);
+  transition: transform var(--duration-base) var(--ease);
+}
+.day[aria-expanded="false"] .chevron {
+  transform: rotate(-90deg);
+}
+
+/* A class row works like a member: small square, name, then status icons on the right. */
+.row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    scale var(--duration-spring) var(--spring);
+}
+.row:hover {
+  background: var(--surface-hover);
+}
+.row:active {
+  background: var(--surface-active);
+  scale: 0.98;
+}
+.row[aria-pressed="true"] {
+  background: var(--surface-active);
+}
+.row[aria-pressed="true"] .name {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+.icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text-dim);
+}
+.icon svg {
+  width: 14px;
+  height: 14px;
+}
+.name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.time {
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.noLink {
+  width: 16px;
+  height: 16px;
+  color: var(--live);
+}
+.row[data-past] .name,
+.row[data-past] .time {
+  color: var(--text-faint);
+}

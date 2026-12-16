@@ -1,0 +1,134 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    transform var(--duration-spring) var(--spring);
+}
+.button svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.button:hover:not(:disabled) {
+  transform: scale(1.02);
+}
+.button:active:not(:disabled) {
+  transform: var(--press);
+  transition-duration: var(--duration-fast);
+}
+/* Glass buttons swell and press through the glass itself. */
+.button[data-glass-host],
+.button[data-glass-host]:hover:not(:disabled),
+.button[data-glass-host]:active:not(:disabled) {
+  transform: none;
+}
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.button[data-size="sm"] {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+}
+.button[data-size="md"] {
+  min-height: 40px;
+  padding: 0 var(--space-4);
+}
+.button[data-size="lg"] {
+  min-height: 48px;
+  padding: 0 var(--space-6);
+  font-size: var(--text-md);
+}
+
+.button[data-shape="round"] {
+  padding: 0;
+  aspect-ratio: 1;
+}
+.button[data-shape="round"][data-size="sm"] {
+  width: 32px;
+}
+.button[data-shape="round"][data-size="md"] {
+  width: 40px;
+}
+.button[data-shape="round"][data-size="lg"] {
+  width: 56px;
+}
+.button[data-shape="round"][data-size="lg"] svg {
+  width: 24px;
+  height: 24px;
+}
+
+.button[data-variant="primary"] {
+  border-color: var(--accent-line);
+  background: var(--accent);
+  backdrop-filter: var(--glass-blur);
+  color: var(--accent-text);
+}
+.button[data-variant="primary"]:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.button[data-variant="secondary"] {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+.button[data-variant="secondary"]:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.button[data-variant="ghost"] {
+  background: transparent;
+  color: var(--text-dim);
+}
+.button[data-variant="ghost"]:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.button[data-variant="quiet"] {
+  background: transparent;
+  color: var(--text-dim);
+  border-color: var(--border);
+}
+.button[data-variant="quiet"]:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--text-faint);
+}
+
+.button[data-variant="danger"] {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .button:hover:not(:disabled),
+  .button:active:not(:disabled) {
+    transform: none;
+  }
+}

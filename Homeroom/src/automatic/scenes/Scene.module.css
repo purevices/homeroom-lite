@@ -1,0 +1,10 @@
+/* The scene fills its parent behind everything else in it. The parent's --hero-tint shows
+   through if WebGL is unavailable. */
+.scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}

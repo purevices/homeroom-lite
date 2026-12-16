@@ -1,0 +1,257 @@
+.bar {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+/* The current class group, outlined like an open tab. */
+.tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 44px;
+  padding: 0 var(--space-3) 0 var(--space-1);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-card);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    scale var(--duration-spring) var(--spring);
+}
+.tab:hover {
+  background: var(--surface);
+}
+.tab:active {
+  background: var(--surface-active);
+  scale: 0.94;
+}
+.tabLogo {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+.tabText {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.tabTitle {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+.tabMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.sep::before {
+  content: "·";
+  margin: 0 var(--space-1);
+}
+.dot,
+.avatarDot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  background: var(--text-faint);
+}
+.dot[data-on],
+.avatarDot[data-on] {
+  background: var(--success);
+}
+
+.drag {
+  flex: 1;
+  align-self: stretch;
+}
+
+/* Shortcuts sit together in one bordered group, like Root's top-right cluster. */
+.group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 44px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+.icon,
+.avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    scale var(--duration-spring) var(--spring);
+}
+.icon:hover,
+.avatar:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.icon:active,
+.avatar:active {
+  background: var(--surface-active);
+  scale: 0.94;
+}
+.icon[aria-current="page"] {
+  color: var(--text);
+  background: var(--surface);
+}
+.icon svg {
+  width: 20px;
+  height: 20px;
+}
+/* A newer Homeroom is out: the one green thing in the bar, so it is seen. */
+.update {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 32px;
+  margin-right: var(--space-1);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--success);
+  color: var(--bg);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    filter var(--duration-fast) var(--ease),
+    scale var(--duration-spring) var(--spring);
+}
+.update svg {
+  width: 16px;
+  height: 16px;
+}
+.update:hover {
+  filter: brightness(1.1);
+}
+.update:active {
+  scale: 0.94;
+}
+.update:focus-visible {
+  outline: 2px solid var(--success);
+  outline-offset: 2px;
+}
+.update:disabled {
+  cursor: default;
+  filter: saturate(0.6);
+  scale: 1;
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+.count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  transform: translate(25%, -25%);
+}
+.avatar svg {
+  width: 28px;
+  height: 28px;
+}
+.avatar[aria-expanded="true"]::after {
+  content: "";
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: 0;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-solid);
+}
+.avatarDot {
+  position: absolute;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.window {
+  display: flex;
+  gap: var(--space-1);
+}
+.window button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    scale var(--duration-spring) var(--spring);
+}
+.window button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.window button:last-child:hover {
+  background: var(--live);
+  color: var(--bg);
+}
+.window button:active {
+  background: var(--surface-active);
+  scale: 0.94;
+}
+.window svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Narrow windows: the meta line goes first, then the tab text. */
+@media (max-width: 760px) {
+  .tabMeta {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .tabText {
+    display: none;
+  }
+  .tab {
+    padding-right: var(--space-1);
+  }
+}

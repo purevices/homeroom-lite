@@ -1,0 +1,9 @@
+/* The theme's faint window-wide layer. It sits over everything and never takes input. */
+.ambient {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+  pointer-events: none;
+}

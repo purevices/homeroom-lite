@@ -1,0 +1,95 @@
+.rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-3) 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.toggle,
+.item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    scale var(--duration-spring) var(--spring);
+}
+.toggle {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+}
+.toggle:hover,
+.item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.toggle:active,
+.item:active {
+  background: var(--surface-active);
+  scale: 0.94;
+}
+.toggle svg {
+  width: 16px;
+  height: 16px;
+}
+.item svg {
+  width: 22px;
+  height: 22px;
+}
+.item[aria-current="page"] {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* The current page gets a short accent bar on the rail's edge. */
+.marker {
+  position: absolute;
+  left: calc((var(--rail) - 100%) / -2); /* flush with the rail's left edge */
+  top: var(--space-2);
+  bottom: var(--space-2);
+  width: var(--space-1);
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  background: var(--accent-solid);
+}
+
+.rule {
+  width: var(--space-6);
+  height: 1px;
+  background: var(--border);
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.clock {
+  margin-top: auto;
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-height: 420px) {
+  .clock {
+    display: none;
+  }
+}

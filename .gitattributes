@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+# Windows build scripts keep Windows line endings.
+*.ps1 text eol=crlf
+
+*.ico binary
+*.woff2 binary
