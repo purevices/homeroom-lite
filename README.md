@@ -1,74 +1,78 @@
+<div align="center">
+
 # Homeroom Lite
 
-**Never miss a Teams class again.** Homeroom Lite sits in your Windows tray and joins each Grade 9 Orosa class in Microsoft Teams on time, with your microphone and camera off.
+**Joins your Grade 9 Orosa Teams classes for you, on time, with your mic and camera off.**
 
-**[Download for Windows](https://github.com/purevices/homeroom-lite/releases/latest/download/Homeroom-Lite-Setup.msi)** · [all releases](https://github.com/purevices/homeroom-lite/releases) · Windows 10 or 11, 64-bit · free
+### [Download for Windows](https://github.com/purevices/homeroom-lite/releases/latest/download/Homeroom-Lite-Setup.msi)
 
----
+Free · Windows 10 or 11 (64-bit) · [All versions](https://github.com/purevices/homeroom-lite/releases)
 
-## Lite or full?
+<img src="docs/home.jpg" alt="Homeroom Lite on a Wednesday: Math is live, with the rest of the day's classes below" width="820">
 
-Lite only joins. It **never writes in the meeting chat**: the code that did isn't in this app, so if your teacher takes attendance in the chat, you type it yourself. Everything else is the same.
-
-|                                        | Homeroom Lite | [Homeroom Orosa](https://github.com/purevices/homeroom) |
-| -------------------------------------- | ------------- | ------------------------------------------------------- |
-| Joins classes on time, mic and cam off | Yes           | Yes                                                     |
-| Themes, powers and the dashboard       | Yes           | Yes                                                     |
-| Update button                          | Yes           | Yes                                                     |
-| Posts an attendance line in the chat   | **No**        | Yes                                                     |
-
-They install side by side with separate settings. Don't leave both running, or both will try to join your classes.
+</div>
 
 ## What it does
 
-- **Joins on time.** At each class's start time it opens the saved Teams meeting with your microphone and camera off. If Teams is slow, it tries again, up to four times, 30 seconds apart.
-- **Knows the timetable.** The Grade 9 Orosa schedule is built in, on Qatar time (UTC+3). The installer comes with the saved class links.
-- **Stays out of the way.** Close the window and it keeps running in the tray. Turn on **Start with Windows** and you never have to think about it again.
-- **Looks good doing it.** A dark dashboard with your week, today's classes and what's next, plus ten animated themes: Rain, Fire, Snow, Aurora, Fireflies, Sakura, Ocean, Storm, Night Sky and Desert.
+- **Joins on time.** It opens each class in Teams when it starts. If Teams is slow, it tries again, up to 4 times.
+- **Mic and camera off.** Always, before it asks to join.
+- **Knows your schedule.** The Grade 9 Orosa timetable is built in, and the installer comes with the links for 9 of the 10 subjects.
+- **Runs in the background.** Close the window and it stays in the tray by the clock.
 
-### Powers
-
-Right-click anywhere on the dashboard to open the power wheel, or press **1** to **7**. Then play with the window:
-
-| Power     | What it does                                                      |
-| --------- | ----------------------------------------------------------------- |
-| Fire      | Hold to burn. Buttons catch, char and spread to their neighbours. |
-| Lightning | Click to strike. Bolts land where you point.                      |
-| Water     | Hold to spray. Puts out fire, with steam.                         |
-| Ice       | Hold to freeze. Frost creeps across buttons.                      |
-| Rewind    | Hold to undo marks, scorch and frost.                             |
-| Wind      | Hold to blow. Blows out burning buttons and fans the Fire theme.  |
-| Void      | Hold to pull in. A small black hole at the cursor.                |
-
-**Right-click** fires the power's alt-fire, and holding the button charges a burst. **G** awakens the power, and in the Fire theme the whole window burns. **H** shows every control, **Alt** lets you click the app under a power, and **0** or **Esc** turns it off. The powers respect Windows' "reduce motion" setting.
+> [!IMPORTANT]
+> **Lite never types in the Teams chat.** If your teacher takes attendance there, type "present" yourself. If you want that done for you, get the full app, [Homeroom Orosa](https://github.com/purevices/homeroom).
 
 ## Install
 
-1. Download **[Homeroom-Lite-Setup.msi](https://github.com/purevices/homeroom-lite/releases/latest/download/Homeroom-Lite-Setup.msi)**.
-2. Run it. It installs for your account only, so it doesn't ask for an admin password.
-3. Windows may show **"Windows protected your PC"** because the installer isn't signed. Click **More info**, then **Run anyway**.
-4. Open **Homeroom Lite** from the Start menu.
+1. **[Download the installer](https://github.com/purevices/homeroom-lite/releases/latest/download/Homeroom-Lite-Setup.msi)** and open it.
+2. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. It says that because the installer isn't signed.
+3. Open **Homeroom Lite** from the Start menu.
+4. In **Settings**, turn on **Start with Windows** so it's always ready.
 
-When a new version is out, a green **Update** button appears at the top right. Click it and Homeroom installs the update and opens again. You can also use **Check for updates** in Settings. Updating keeps your settings. To remove it, go to **Settings → Apps → Installed apps → Homeroom Lite → Uninstall**.
-
-### Before your first class
+**Before your first class**
 
 - Sign in to the **Teams desktop app** with your school account.
-- Keep Windows **unlocked** at class time, so Homeroom can press Join.
-- On the **Teams** page, check that every class has its link. Paste in any that are missing.
-- To practice, copy a Teams meeting link and choose **Test Teams link from clipboard** from the tray icon.
+- Leave your PC on and **unlocked** at class time.
+- Open the **Teams** page in Homeroom and add the **Homeroom** class link. It's the only one that doesn't come with the installer.
 
-## Questions
+When there's a new version, a green **Update** button shows up at the top. Click it and you're done.
 
-**It didn't join a class.** A class can be auto-joined for 15 minutes after it starts. Check that the class has a link on the **Teams** page and that auto-join isn't paused in the tray. The log is in `%LOCALAPPDATA%\Homeroom Lite Data\logs\homeroom.log`.
+## Themes and powers
 
-**There's no class today.** Add the date to `calendar.local.json` (below) and it won't join anything that day.
+There are ten animated themes: Rain, Fire, Snow, Aurora, Fireflies, Sakura, Ocean, Storm, Night Sky and Desert. You can also mess with the window while you wait for class.
 
-**Where are my settings?** In `%LOCALAPPDATA%\Homeroom Lite Data\preferences.json`. Links you save in the app win over the built-in ones. If the file is damaged, it's restored from `preferences.json.bak`.
+<div align="center">
+<img src="docs/fire.jpg" alt="The Fire theme, with flames climbing the window and burning the class list" width="820">
+</div>
 
-### Days off and early dismissal
+**Right-click** anywhere to pick a power, or press its number:
 
-Create `calendar.local.json` in `%LOCALAPPDATA%\Homeroom Lite Data`:
+| Key | Power     | What it does                                              |
+| :-: | --------- | --------------------------------------------------------- |
+|  1  | Fire      | Hold to burn. Buttons catch fire and it spreads.          |
+|  2  | Lightning | Click to strike.                                          |
+|  3  | Water     | Hold to spray. Puts out fires.                            |
+|  4  | Ice       | Hold to freeze things.                                    |
+|  5  | Rewind    | Hold to undo the damage.                                  |
+|  6  | Wind      | Hold to blow. Puts out buttons, but feeds the Fire theme. |
+|  7  | Void      | Hold to open a black hole at your cursor.                 |
+
+With a power on: **right-click** for its special shot, **G** to awaken it, **H** to see every control, and **Esc** to turn it off.
+
+## Help
+
+**It didn't join my class.** Check that your PC was on and unlocked, that the class has a link on the **Teams** page, and that **Auto-join** is on. It can still join up to 15 minutes after class starts.
+
+**Can I use Lite and the full app together?** You can install both, but only run one. Otherwise both try to join your classes.
+
+**How do I uninstall it?** Go to Windows **Settings → Apps → Installed apps → Homeroom Lite → Uninstall**.
+
+<details>
+<summary><b>Days off and early dismissal</b></summary>
+
+<br>
+
+Create a file named `calendar.local.json` in `%LOCALAPPDATA%\Homeroom Lite Data`, then restart Homeroom Lite:
 
 ```json
 {
@@ -77,40 +81,48 @@ Create `calendar.local.json` in `%LOCALAPPDATA%\Homeroom Lite Data`:
 }
 ```
 
-Dates are `yyyy-MM-dd` and times are 24-hour. A class that starts after an early-dismissal time is not joined.
+It won't join anything on those dates, or any class that starts after an early dismissal. Dates are `yyyy-MM-dd` and times are 24-hour, Qatar time.
 
-## Build from source
+</details>
 
-You need Node.js and Rust with the MSVC toolchain. WebView2 already comes with Windows.
+<details>
+<summary><b>Where settings and logs are</b></summary>
+
+<br>
+
+- Settings: `%LOCALAPPDATA%\Homeroom Lite Data\preferences.json`
+- Log: `%LOCALAPPDATA%\Homeroom Lite Data\logs\homeroom.log`
+
+</details>
+
+<details>
+<summary><b>Build it yourself</b></summary>
+
+<br>
+
+You need Node.js and Rust with the MSVC toolchain.
 
 ```powershell
 cd Homeroom; npm install; cd ..
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-homeroom-rust.ps1
 ```
 
-This writes `dist\Homeroom Lite\Homeroom.exe`, one file with the dashboard inside it, and runs its self-test. Close any running copy first. To build the installer (WiX 3.14 in `dist\homeroom-build\wix3141`), run:
+This makes `dist\Homeroom Lite\Homeroom.exe` and runs its self-test. To make the installer, put WiX 3.14 in `dist\homeroom-build\wix3141` and run:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-homeroom-msi.ps1 -Version 1.0.0
 ```
 
-Add `-IncludeMeetingLinks` to put `meeting-links.local.json` in the installer. Anyone who has the installer can then read those links.
+Add `-IncludeMeetingLinks` to include your `meeting-links.local.json`. Anyone with that installer can read those links.
 
-Useful checks:
+The app that runs in the tray is Rust (`host/src/`). The dashboard is React and TypeScript (`Homeroom/src/automatic/`).
 
-- `Homeroom.exe --self-test` checks the schedule, retry policy, preference recovery, calendar overrides and link validation.
-- `Homeroom.exe --verify-desktop <file.txt>` opens the dashboard at its desktop size, steps through every day and page, and writes the result to the file.
-- `cd Homeroom; npx vitest run` runs the dashboard tests.
-
-### How it's made
-
-| Part                                                 | Where                                                           |
-| ---------------------------------------------------- | --------------------------------------------------------------- |
-| Rust host: window, tray, scheduler, Teams automation | `host/src/`                                                     |
-| Dashboard: Vite, React 19, TypeScript                | `Homeroom/src/automatic/`                                       |
-| Themes and powers (WebGL2 and Canvas)                | `Homeroom/src/automatic/scenes/`                                |
-| Shared components and design tokens                  | `Homeroom/src/components/hr/`, `Homeroom/src/styles/tokens.css` |
+</details>
 
 ---
 
-Made for Grade 9 Orosa by [purevices](https://github.com/purevices).
+<div align="center">
+
+Made for Grade 9 Orosa by [purevices](https://github.com/purevices)
+
+</div>
