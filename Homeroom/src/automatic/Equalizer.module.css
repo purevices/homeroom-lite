@@ -11,19 +11,24 @@
   border-radius: var(--radius-pill);
   background: var(--accent-solid);
   transform-origin: bottom;
-  animation: bounce 900ms var(--ease) infinite alternate;
+  /* One step every 50 ms, all bars on the same beat: an endless smooth animation redraws the
+     whole window at the monitor's full rate for as long as class is live. */
+  animation: bounce 900ms steps(18) infinite alternate;
 }
 .eq span:nth-child(2) {
   animation-delay: -300ms;
   animation-duration: 700ms;
+  animation-timing-function: steps(14);
 }
 .eq span:nth-child(3) {
   animation-delay: -550ms;
   animation-duration: 1000ms;
+  animation-timing-function: steps(20);
 }
 .eq span:nth-child(4) {
   animation-delay: -150ms;
   animation-duration: 800ms;
+  animation-timing-function: steps(16);
 }
 @keyframes bounce {
   from {

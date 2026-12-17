@@ -112,7 +112,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build-homeroom-rust.ps1
 This makes `dist\Homeroom Lite\Homeroom.exe` and runs its self-test. To make the installer, put WiX 3.14 in `dist\homeroom-build\wix3141` and run:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\build-homeroom-msi.ps1 -Version 1.1.0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build-homeroom-msi.ps1 -Version 1.2.0
 ```
 
 Add `-IncludeMeetingLinks` to include your `meeting-links.local.json`. Anyone with that installer can read those links.
@@ -130,5 +130,7 @@ The app that runs in the tray is Rust (`host/src/`). The dashboard is React and 
 [purevices](https://github.com/purevices) created Homeroom for Grade 9 Orosa.
 
 [OpenAI Codex](https://openai.com/codex/) contributed sound design, implementation and tests.
+
+The sounds are real recordings shared on Freesound: [sound credits](Homeroom/src/automatic/audio/CREDITS.md).
 
 </div>

@@ -1,3 +1,4 @@
+import { nextFrame, cancelFrame } from "./frames";
 import { useEffect, useRef } from "react";
 import { useReducedMotion } from "motion/react";
 import type { ThemeId } from "../themes";
@@ -23,7 +24,11 @@ export function Ambient({ theme }: { theme: ThemeId }) {
   useEffect(() => {
     const canvas = ref.current;
     const g = canvas?.getContext("2d");
-    if (!canvas || !g || reduceMotion) return;
+    if (!canvas || !g) return;
+    if (reduceMotion) {
+      g.reset();
+      return;
+    }
 
     let sim: Sim | null = null;
     let width = 0;
@@ -77,7 +82,23 @@ export function Ambient({ theme }: { theme: ThemeId }) {
       }
       sim.surfaces = found;
     };
-    const scanner = window.setInterval(scan, 1000);
+    let queued = 0;
+    let settle = 0;
+    const invalidate = () => {
+      if (!sim?.wantsSurfaces) return;
+      if (!queued)
+        queued = nextFrame(() => {
+          queued = 0;
+          scan();
+        });
+      // Pages and panels spring into place: measure again once they have stopped.
+      window.clearTimeout(settle);
+      settle = window.setTimeout(scan, 600);
+    };
+    const observer = new MutationObserver(invalidate);
+    observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("scroll", invalidate, true);
+    window.addEventListener("pointerup", invalidate);
 
     const fit = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -87,14 +108,14 @@ export function Ambient({ theme }: { theme: ThemeId }) {
       canvas.height = Math.round(height * dpr);
     };
     const halt = () => {
-      cancelAnimationFrame(frame);
+      cancelFrame(frame);
       window.clearTimeout(sleep);
       frame = sleep = 0;
     };
     const run = () => {
       halt();
       last = lastDraw = performance.now();
-      frame = requestAnimationFrame(tick);
+      frame = nextFrame(tick);
     };
     const rest = () => {
       if (!sim) return;
@@ -109,11 +130,19 @@ export function Ambient({ theme }: { theme: ThemeId }) {
     const tick = (now: number) => {
       frame = 0;
       if (!sim) return;
+      if (!sim.ready()) {
+        frame = nextFrame(tick);
+        return;
+      }
+      if (!width) {
+        fit();
+        scan();
+      }
       if (event !== null && now - event >= length) event = null;
       // Calm layers run at their own idle rate; while another window has focus, 30 fps at most.
       const fps = Math.min(event === null ? sim.idleFps : 60, document.hasFocus() ? 60 : 30);
       if (now - lastDraw < 1000 / fps - 2) {
-        frame = requestAnimationFrame(tick);
+        frame = nextFrame(tick);
         return;
       }
       const dt = Math.min((now - last) / 1000, 0.05);
@@ -135,19 +164,21 @@ export function Ambient({ theme }: { theme: ThemeId }) {
       g.clearRect(0, 0, width, height);
       sim.draw(g, width, height, boost);
       g.globalAlpha = 1;
-      if (event !== null || sim.busy()) frame = requestAnimationFrame(tick);
+      if (event !== null || sim.busy()) frame = nextFrame(tick);
       else rest();
     };
 
-    fit();
     // The accent comes from tokens.css; read it once styles for the new theme are in.
-    const first = requestAnimationFrame(() => {
+    const first = nextFrame(() => {
       sim = ambientFor(theme, accentOf(theme));
       sim.pointer = pointer;
-      scan();
+      invalidate();
       if (document.visibilityState === "visible") run();
     });
-    const onResize = () => fit();
+    const onResize = () => {
+      fit();
+      invalidate();
+    };
     const onVisible = () => {
       if (document.visibilityState === "visible") run();
       else halt();
@@ -178,16 +209,18 @@ export function Ambient({ theme }: { theme: ThemeId }) {
       setToucher(null);
       unsubscribe();
       unwatch();
-      cancelAnimationFrame(first);
+      cancelFrame(first);
       halt();
       sim?.dispose();
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onPointer);
       document.documentElement.removeEventListener("pointerleave", onPointerOut);
-      window.clearInterval(scanner);
+      observer.disconnect();
+      cancelFrame(queued);
+      window.clearTimeout(settle);
+      window.removeEventListener("scroll", invalidate, true);
+      window.removeEventListener("pointerup", invalidate);
       document.removeEventListener("visibilitychange", onVisible);
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, canvas.width, canvas.height);
     };
   }, [theme, reduceMotion]);
 

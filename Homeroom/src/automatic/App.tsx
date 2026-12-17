@@ -13,7 +13,6 @@ import { useSceneTriggers } from "./scenes/triggers";
 import { Ambient } from "./scenes/Ambient";
 import { PowerLayer } from "./scenes/PowerLayer";
 import { Powers } from "./Powers";
-import { GlassStyles } from "../components/hr/Glass";
 import { TopBar } from "./TopBar";
 import { Rail } from "./Rail";
 import { ClassList } from "./ClassList";
@@ -28,8 +27,19 @@ import styles from "./App.module.css";
 function useQatarNow() {
   const [now, setNow] = useState(qatarClock);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(qatarClock()), 1000);
-    return () => window.clearInterval(timer);
+    let timer = 0;
+    const update = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      setNow(qatarClock());
+      timer = window.setTimeout(update, 60000 - (Date.now() % 60000));
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
   }, []);
   return now;
 }
@@ -252,7 +262,6 @@ export function App({ initialPage = "home" }: { initialPage?: Page } = {}) {
           }}
         />
       )}
-      <GlassStyles />
       <Ambient theme={theme} />
       <PowerLayer theme={theme} />
       <Powers theme={theme} />

@@ -161,7 +161,7 @@ button.pill:active {
   color: var(--text);
 }
 .nowName {
-  overflow: hidden;
+  overflow: clip visible; /* Sideways only, or the tails of g and y are cut off. */
   font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
   line-height: var(--leading-tight);

@@ -289,7 +289,20 @@ export abstract class Sim<P = unknown> {
   }
 
   /** Frees anything the layer holds outside the page (a WebGL context). */
-  dispose() {}
+  protected layer: ReturnType<typeof tryLayer> = null;
+  ready() {
+    try {
+      return this.layer?.ready() ?? true;
+    } catch (error) {
+      console.error(error);
+      this.layer?.dispose();
+      this.layer = null;
+      return true;
+    }
+  }
+  dispose() {
+    this.layer?.dispose();
+  }
 
   /** Seconds until the next ambient spawn, drawn from the Poisson gap. */
   idleDelay() {
@@ -357,7 +370,6 @@ const wetness = (q: WetPoint) => clamp(1 - q.age / (q.wet ? DRY_ON_UI : DRY)) **
 class RainSim extends Sim<Drop> {
   override readonly wantsSurfaces = true;
   protected override constant = true;
-  override idleFps = 50;
   protected override cap = 900;
   /** Sideways push on running drops, as a share of their fall (the wind in Storm). */
   protected slant = 0;
@@ -1021,7 +1033,6 @@ class Drifts {
 class SnowSim extends Sim<Flake> {
   override readonly wantsSurfaces = true;
   protected override constant = true;
-  override idleFps = 45;
   protected override cap = 1400;
   private drifts = new Drifts(
     {
@@ -1260,7 +1271,6 @@ const MASK_ROWS = 24;
 // reach catches, and embers carried up set light to things higher up (PowerEngine.ignite).
 
 class FireSim extends Sim<Ember> {
-  override idleFps = 40;
   protected override constant = true;
   override readonly wantsSurfaces = true;
   /** How put out each column is: 0 burning, 1 out. */
@@ -1277,7 +1287,7 @@ class FireSim extends Sim<Ember> {
   private smokeSprite = glow([58, 54, 50], 64, 0.05);
   private steamSprite = glow([222, 228, 236], 64, 0.04);
   /** The flames themselves, a shader strip along the bottom; puffs stand in without WebGL2. */
-  private layer = tryLayer(LAYERS.fire);
+  protected override layer = tryLayer(LAYERS.fire);
   private sprites = Array.from({ length: SHADES }, (_, i) =>
     glow(blackbody(800 + (i / (SHADES - 1)) * 2400), 64, 0.22),
   );
@@ -1634,10 +1644,6 @@ class FireSim extends Sim<Ember> {
     g.globalAlpha = 1;
   }
 
-  override dispose() {
-    this.layer?.dispose();
-  }
-
   protected paint(g: CanvasRenderingContext2D, p: Ember) {
     if (p.puff) return;
     const heat = clamp(1 - p.age / p.life);
@@ -1703,7 +1709,6 @@ const flash = (phase: number) => {
 
 class FirefliesSim extends Sim<Fly> {
   override readonly wantsSurfaces = true;
-  override idleFps = 40;
   protected override constant = true;
   private light = glow(this.accent, 64, 0.06);
   private core = glow([255, 255, 230], 16, 0.3);
@@ -2199,9 +2204,8 @@ type Bubble = {
 class OceanSim extends Sim<Bubble> {
   override readonly wantsSurfaces = true;
   protected override constant = true;
-  override idleFps = 40;
   protected override cap = 500;
-  private layer = tryLayer(LAYERS.ocean);
+  protected override layer = tryLayer(LAYERS.ocean);
   private vents = Array.from({ length: 5 }, () => ({ x: Math.random(), drift: rand(-0.01, 0.01) }));
   private bubble = sprite(64, (g, s) => {
     const c = s / 2;
@@ -2369,10 +2373,6 @@ class OceanSim extends Sim<Bubble> {
       g.globalCompositeOperation = "source-over";
     }
     super.draw(g, w, h, boost);
-  }
-
-  override dispose() {
-    this.layer?.dispose();
   }
 
   protected paint(g: CanvasRenderingContext2D, p: Bubble) {
@@ -2961,7 +2961,6 @@ function sandGrain() {
 class DesertSim extends Sim<Grain> {
   override readonly wantsSurfaces = true;
   protected override constant = true;
-  override idleFps = 45;
   protected override cap = 1300;
   private drifts = new Drifts(
     {
@@ -3211,7 +3210,7 @@ class AuroraSim extends Sim<never> {
   override idleFps = 30;
   protected override constant = true;
   /** The curtains as a shader strip along the top; the columns below stand in without WebGL2. */
-  private layer = tryLayer(LAYERS.aurora);
+  protected override layer = tryLayer(LAYERS.aurora);
 
   override touch() {
     return 0;
@@ -3243,10 +3242,6 @@ class AuroraSim extends Sim<never> {
     return false;
   }
   protected paint() {}
-
-  override dispose() {
-    this.layer?.dispose();
-  }
 
   override draw(g: CanvasRenderingContext2D, w: number, h: number, boost: number) {
     if (this.layer) {

@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Player } from "./player";
+import { compose } from "./recipes";
+
+/** A player whose recordings are already decoded. */
+function loaded() {
+  const p = new Player();
+  const samples = new Float32Array(8000);
+  samples[1000] = 0.9;
+  p.bank.use({ sampleRate: 44100, getChannelData: () => samples } as unknown as AudioBuffer);
+  return p;
+}
 
 // The webview supplies these nodes. Track routing and lifetime without an output device.
 function device() {
   const param = () => ({ value: 1, setTargetAtTime: vi.fn() });
+  const ctx = {} as Record<string, unknown> & { state: string };
   function node() {
     return {
       connect: (dest: unknown) => dest,
@@ -13,10 +24,10 @@ function device() {
       playbackRate: param(),
       start: vi.fn(),
       stop: vi.fn(),
-      context: { currentTime: 0 },
+      context: ctx,
     };
   }
-  const ctx = {
+  Object.assign(ctx, {
     state: "running",
     currentTime: 0,
     createDynamicsCompressor: () => ({
@@ -30,7 +41,6 @@ function device() {
     createGain: node,
     createStereoPanner: node,
     createBufferSource: node,
-    createBuffer: vi.fn(() => ({ duration: 0.4, copyToChannel: vi.fn() })),
     close: vi.fn(async () => {}),
     suspend: vi.fn(async () => {
       ctx.state = "suspended";
@@ -38,7 +48,7 @@ function device() {
     resume: vi.fn(async () => {
       ctx.state = "running";
     }),
-  };
+  });
   const create = vi.fn(function () {
     return ctx;
   });
@@ -75,42 +85,71 @@ describe("dashboard sound", () => {
     expect(new Player().levels).toEqual({ enabled: false, ui: 17, powers: 83 });
   });
 
-  it("caches samples, isolates the two volumes and fades held sounds on blur", () => {
-    const { ctx, create } = device();
+  it("stays silent until the recordings are ready", () => {
+    device();
     const p = new Player();
+    vi.spyOn(p.bank, "load").mockResolvedValue();
+    p.unlock();
+    expect(p.bank.load).toHaveBeenCalled();
+    expect(p.play("ui", "tap", 1)).toBeUndefined();
+    p.close();
+  });
+
+  it("isolates the two volumes and fades held sounds on blur", () => {
+    const { ctx, create } = device();
+    const p = loaded();
     p.unlock();
     const tap = p.play("ui", "tap", 1)!;
-    p.play("ui", "tap", 0.7);
-    expect(ctx.createBuffer).toHaveBeenCalledTimes(1);
-    const hold = p.play("powers", "fire", 0, 1, 0, true)!;
+    const [press] = tap.sources;
+    expect(tap.sources.size).toBeGreaterThan(2);
+    const hold = p.hold("fire", 0)!;
+    const [bed] = hold.sources;
     p.configure({ enabled: true, ui: 0, powers: 30 });
-    expect(tap.source.stop).toHaveBeenCalledOnce();
-    expect(hold.source.stop).not.toHaveBeenCalled();
+    expect(press!.stop).toHaveBeenCalledOnce();
+    expect(bed!.stop).not.toHaveBeenCalled();
     expect(p.play("ui", "tap", 1)).toBeUndefined();
     p.quiet();
-    expect(hold.source.stop).toHaveBeenCalledOnce();
+    expect(bed!.stop).toHaveBeenCalledOnce();
     expect(p.play("powers", "fire", 1)).toBeUndefined();
     p.close();
     expect(create).toHaveBeenCalledOnce();
-    expect(ctx.close).toHaveBeenCalledOnce();
+    expect(ctx["close"]).toHaveBeenCalledOnce();
   });
 
-  it("sleeps after inactivity, wakes on input and caps bursts without cutting the loop", () => {
+  it("frees a sound only when its last crackle has ended", () => {
+    device();
+    const p = loaded();
+    p.unlock();
+    const burst = p.play("powers", "fire-land", 1)!;
+    const all = [...burst.sources];
+    for (const source of all.slice(1)) source.onended!(new Event("ended"));
+    expect(burst.gain.disconnect).not.toHaveBeenCalled();
+    all[0]!.onended!(new Event("ended"));
+    expect(burst.gain.disconnect).toHaveBeenCalledOnce();
+    p.close();
+  });
+
+  it("sleeps after inactivity, wakes on input and caps bursts without cutting the hold", () => {
     vi.useFakeTimers();
     const { ctx } = device();
-    const p = new Player();
+    const p = loaded();
     p.unlock();
     vi.advanceTimersByTime(6000);
-    expect(ctx.suspend).toHaveBeenCalledOnce();
+    expect(ctx["suspend"]).toHaveBeenCalledOnce();
     p.unlock();
-    expect(ctx.resume).toHaveBeenCalledOnce();
-    const hold = p.play("powers", "ice", 0, 1, 0, true)!;
-    const first = p.play("powers", "land", 0.5)!;
-    for (let i = 0; i < 9; i++) p.play("powers", "land", 0.5);
-    expect(hold.source.stop).not.toHaveBeenCalled();
-    expect(first.source.stop).toHaveBeenCalledOnce();
+    expect(ctx["resume"]).toHaveBeenCalledOnce();
+    ctx.state = "running";
+    const hold = p.hold("ice", 0)!;
+    const [bed] = hold.sources;
+    const first = p.play("powers", "ice-land", 0.5)!;
+    const [crack] = first.sources;
+    for (let i = 0; i < 9; i++) p.play("powers", "ice-land", 0.5);
+    expect(bed!.stop).not.toHaveBeenCalled();
+    expect(crack!.stop).toHaveBeenCalledOnce();
+    for (let i = 0; i < 80; i++) p.add(hold, compose("ice"));
+    expect(hold.sources.size).toBeLessThanOrEqual(36);
     vi.advanceTimersByTime(6000);
-    expect(ctx.suspend).toHaveBeenCalledOnce();
+    expect(ctx["suspend"]).toHaveBeenCalledOnce();
     p.close();
   });
 

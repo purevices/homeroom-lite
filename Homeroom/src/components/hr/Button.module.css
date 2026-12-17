@@ -28,12 +28,6 @@
   transform: var(--press);
   transition-duration: var(--duration-fast);
 }
-/* Glass buttons swell and press through the glass itself. */
-.button[data-glass-host],
-.button[data-glass-host]:hover:not(:disabled),
-.button[data-glass-host]:active:not(:disabled) {
-  transform: none;
-}
 .button:disabled {
   cursor: not-allowed;
   opacity: 0.45;

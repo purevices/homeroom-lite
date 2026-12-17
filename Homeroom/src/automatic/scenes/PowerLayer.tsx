@@ -1,3 +1,4 @@
+import { nextFrame, cancelFrame, interval, whenIdle } from "./frames";
 import { useEffect, useRef } from "react";
 import { PowerEngine } from "./PowerEngine";
 import { powerSound } from "../audio/sounds";
@@ -15,6 +16,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
   const power = usePower();
   const awake = useAwake();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const softRef = useRef<HTMLCanvasElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const engine = useRef<PowerEngine | null>(null);
   const wake = useRef<() => void>(() => {});
@@ -23,7 +25,8 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
     const canvas = canvasRef.current;
     const sheet = sheetRef.current;
     const g = canvas?.getContext("2d");
-    if (!canvas || !sheet || !g) return;
+    const soft = softRef.current?.getContext("2d");
+    if (!canvas || !sheet || !g || !soft) return;
     const e = new PowerEngine();
     engine.current = e;
     let dpr = 1;
@@ -43,12 +46,14 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       h = window.innerHeight;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
+      soft.canvas.width = Math.ceil(canvas.width / 2);
+      soft.canvas.height = Math.ceil(canvas.height / 2);
     };
     const tune = (gap: number) => {
-      if (gap > 0.024) {
+      if (gap > interval() * 0.00144) {
         slow += gap;
         fast = 0;
-      } else if (gap < 0.019) {
+      } else if (gap < interval() * 0.00114) {
         fast += gap;
         slow = Math.max(0, slow - gap * 0.5);
       }
@@ -78,7 +83,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
         g.globalCompositeOperation = "source-over";
         g.filter = "none";
         g.clearRect(0, 0, w, h);
-        e.draw(g, dpr);
+        e.draw(g, dpr, soft);
       } catch (err) {
         // One bad frame must not stop the layer for good.
         console.error(err);
@@ -92,7 +97,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
           timer = window.setTimeout(tick, 33);
         } else {
           animating = true;
-          frame = requestAnimationFrame(tick);
+          frame = nextFrame(tick);
         }
       } else if (e.charred()) timer = window.setTimeout(tick, 500);
     };
@@ -102,7 +107,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       timer = 0;
       last = performance.now();
       animating = true;
-      frame = requestAnimationFrame(tick);
+      frame = nextFrame(tick);
     };
     wake.current = start;
     const cancel = () => {
@@ -209,7 +214,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
     return () => {
       setAltFire(null);
       setIgniter(null);
-      cancelAnimationFrame(frame);
+      cancelFrame(frame);
       window.clearTimeout(timer);
       cancel();
       e.clear();
@@ -240,10 +245,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
     }
     wake.current();
     // The first freeze would stall a frame building the ice textures: build them while idle instead.
-    if (power === "ice") {
-      const id = window.requestIdleCallback(warmIce, { timeout: 1000 });
-      return () => window.cancelIdleCallback(id);
-    }
+    if (power === "ice") return whenIdle(warmIce, 1000);
     return undefined;
   }, [power]);
 
@@ -263,6 +265,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       {/* Over the app: the glass must not picture these as if they lay behind it (and redrawing
           the whole window into every moving glass is what stalled the awakenings). */}
       <canvas ref={canvasRef} className={styles.layer} aria-hidden data-glass-skip="" />
+      <canvas ref={softRef} className={styles.layer} aria-hidden data-glass-skip="" />
       <div
         ref={sheetRef}
         className={styles.sheet}

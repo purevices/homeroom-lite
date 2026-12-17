@@ -5,7 +5,6 @@ import { classesOn, type ClassItem } from "../components/classbell/data";
 import type { DesktopState } from "../components/classbell/desktop";
 import { Badge } from "../components/hr/Badge";
 import { Button } from "../components/hr/Button";
-import { Glass } from "../components/hr/Glass";
 import { EmptyState } from "../components/hr/EmptyState";
 import { Equalizer } from "./Equalizer";
 import { Scene } from "./scenes/Scene";
@@ -70,7 +69,6 @@ export function Home(props: Props) {
             exit={reduceMotion ? {} : { opacity: 0, scale: 0.92 }}
             transition={{ type: "spring", stiffness: 260, damping: 22 }}
           >
-            <Glass still />
             <shown.item.icon aria-hidden />
           </motion.div>
         </AnimatePresence>
@@ -184,7 +182,6 @@ export function Home(props: Props) {
                     {!itemLinked && <Link2Off className={styles.noLink} aria-hidden />}
                   </span>
                   <span className={styles.tileIcon} data-glass-host="">
-                    <Glass trigger="button" blur={4} />
                     <Icon aria-hidden />
                   </span>
                   <span className={styles.tileName}>{item.name}</span>

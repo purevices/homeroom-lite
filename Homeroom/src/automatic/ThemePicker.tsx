@@ -1,24 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent } from "react";
 import { Check } from "lucide-react";
 import { THEMES, type ThemeId } from "./themes";
-import { sceneStill } from "./scenes/renderer";
 import { uiSound } from "./audio/sounds";
 import styles from "./ThemePicker.module.css";
 
 type Props = { theme: ThemeId; onTheme: (theme: ThemeId) => void };
-
-/** undefined while rendering, null if this PC can't draw scenes. */
-function useStill(theme: ThemeId, width: number, height: number) {
-  const [still, setStill] = useState<{ theme: ThemeId; url: string | null } | null>(null);
-  useEffect(() => {
-    let live = true;
-    sceneStill(theme, width, height).then((url) => live && setStill({ theme, url }));
-    return () => {
-      live = false;
-    };
-  }, [theme, width, height]);
-  return still?.theme === theme ? still.url : undefined;
-}
 
 function Art({
   theme,
@@ -31,14 +17,10 @@ function Art({
   height: number;
   className: string;
 }) {
-  const url = useStill(theme, width, height);
+  const url = new URL(`./stills/${theme}-${width}.png`, import.meta.url).href;
   return (
-    <span
-      className={className}
-      data-theme={theme}
-      data-state={url === undefined ? "loading" : url ? "ready" : "off"}
-    >
-      {url && <img src={url} alt="" draggable={false} />}
+    <span className={className} data-theme={theme} data-state="ready">
+      <img width={width} height={height} src={url} alt="" draggable={false} />
     </span>
   );
 }
@@ -94,7 +76,7 @@ export function ThemePicker({ theme, onTheme }: Props) {
               onClick={() => pick(option.id)}
               onKeyDown={(event) => onKey(event, index)}
             >
-              <span className={styles.thumb}>
+              <span data-burn-shape="" className={styles.thumb}>
                 <Art theme={option.id} width={384} height={216} className={styles.thumbArt} />
                 {selected && (
                   <span className={styles.check} aria-hidden>

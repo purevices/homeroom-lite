@@ -280,7 +280,12 @@ export class Scorch {
    *  whether off an icicle tip (y then the tip, below the bottom edge). */
   drips: { x: number; dirt: number; below: number }[] = [];
 
-  constructor(width: number, height: number) {
+  private remainder = 0;
+  constructor(
+    width: number,
+    height: number,
+    private picture = false,
+  ) {
     this.width = width;
     this.height = height;
     this.cols = Math.max(2, Math.ceil(width / CELL));
@@ -523,8 +528,11 @@ export class Scorch {
       return;
     }
     // Small steps keep the heat flow stable.
-    const steps = Math.ceil(dt / (1 / 60));
-    for (let s = 0; s < steps; s++) this.tick(dt / steps);
+    this.remainder += dt;
+    while (this.remainder >= 1 / 60) {
+      this.tick(1 / 60);
+      this.remainder -= 1 / 60;
+    }
   }
 
   private fade(dt: number) {
@@ -806,6 +814,7 @@ export class Scorch {
   }
 
   paint(time: number, iceAllowed = true) {
+    if (time >= this.paintedAt && time - this.paintedAt < 1 / 15) return;
     const iceNow = iceAllowed && this.iceDue(time);
     if (!this.changed && this.cold && !iceNow && time - this.paintedAt < 0.25) return;
     this.changed = false;
@@ -842,7 +851,11 @@ export class Scorch {
       sd[o] = ((96 - 84 * blackness) * (1 - ashy) + 64 * ashy) * g;
       sd[o + 1] = ((58 - 49 * blackness) * (1 - ashy) + 62 * ashy) * g;
       sd[o + 2] = ((26 - 18 * blackness) * (1 - ashy) + 60 * ashy) * g;
-      sd[o + 3] = Math.min(0.96, 0.55 * s * (1 - c) + 0.96 * c ** 0.8) * 255;
+      sd[o + 3] =
+        Math.min(
+          this.picture ? 0.55 : 0.32,
+          0.55 * s * (1 - c) + 0.44 * c ** 0.8 + 0.5 * c * (1 - c),
+        ) * 255;
       // Water: a dark film that shines where its surface faces the light, browner the dirtier it is.
       const w = wet[k]!;
       if (watery && w > 0.004) {

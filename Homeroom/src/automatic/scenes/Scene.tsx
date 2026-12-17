@@ -1,3 +1,4 @@
+import { nextFrame, cancelFrame } from "./frames";
 import { useEffect, useRef, type RefObject } from "react";
 import { useReducedMotion } from "motion/react";
 import type { ThemeId } from "../themes";
@@ -42,8 +43,10 @@ export function Scene({ theme, shadeRef }: Props) {
       return smooth(0, 0.12, u) * (1 - smooth(0.7, 1, u));
     };
 
-    const draw = (now = performance.now()) => renderer.render(time, level(now));
+    const draw = (now = performance.now()) => ready && renderer.render(time, level(now));
+    let ready = false;
     const fit = () => {
+      if (!ready) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const box = canvas.getBoundingClientRect();
       canvas.width = Math.max(1, Math.round(box.width * dpr));
@@ -69,14 +72,26 @@ export function Scene({ theme, shadeRef }: Props) {
         return;
       }
       draw(now);
-      frame = requestAnimationFrame(loop);
+      frame = nextFrame(loop);
     };
 
     // Children commit before the parent sets data-theme, so read the accent a frame later.
-    const first = requestAnimationFrame(() => {
+    let first = 0;
+    const prepare = () => {
+      try {
+        ready = renderer.ready();
+      } catch (error) {
+        console.error(error);
+        return;
+      }
+      if (!ready) {
+        first = nextFrame(prepare);
+        return;
+      }
       renderer.accent = accentOf(theme);
       fit();
-    });
+    };
+    first = nextFrame(prepare);
     const observer = new ResizeObserver(fit);
     observer.observe(canvas);
     if (shadeRef?.current) observer.observe(shadeRef.current);
@@ -84,16 +99,21 @@ export function Scene({ theme, shadeRef }: Props) {
       if (reduceMotion || event || document.visibilityState === "hidden") return false;
       const now = performance.now();
       event = { start: now, last: now };
-      frame = requestAnimationFrame(loop);
+      frame = nextFrame(loop);
       return true;
     });
 
     return () => {
       stop();
       observer.disconnect();
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(frame);
+      cancelFrame(first);
+      cancelFrame(frame);
       renderer.dispose();
+      // A theme change keeps the canvas and its context. Leaving Home does not, and Chrome
+      // starts killing live contexts after 16.
+      queueMicrotask(() => {
+        if (!canvas.isConnected) renderer.release();
+      });
     };
   }, [theme, reduceMotion, shadeRef]);
 

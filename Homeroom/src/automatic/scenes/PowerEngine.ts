@@ -127,6 +127,7 @@ type Hit = { el: HTMLElement; box: DOMRect };
 const RUNS = 1;
 
 type Burn = {
+  shape: HTMLElement;
   el: HTMLElement;
   box: DOMRect;
   radius: number;
@@ -154,7 +155,7 @@ const HUE: Record<PowerKind, [number, number, number]> = {
 /** At most this many bolts on the window at once (sparks make way first). */
 const MAX_BOLTS = 48;
 /** At most this many flames in the air (at full quality). */
-const MAX_FLAMES = 900;
+const MAX_FLAMES = 300;
 /** Past this many elements alight, a strike only scorches. */
 const MAX_BURNING = 12;
 /** How many elements may redraw their ice in one frame. */
@@ -340,7 +341,7 @@ export class PowerEngine {
     if (this.calm) this.wake();
     else {
       this.rise = 0;
-      powerSound.rise(this.pointer.x);
+      powerSound.rise(this.power, this.pointer.x);
     }
   }
 
@@ -466,24 +467,27 @@ export class PowerEngine {
       }
       // Being moved by an act: keep where it was rather than measure it mid-flight.
       if (this.styled.has(el)) continue;
-      b.box = el.getBoundingClientRect();
+      b.box = b.shape.getBoundingClientRect();
       // Resized past recognition: start its marks over (its own size, so a shake or spin does not).
       if (
-        Math.abs(el.offsetWidth - b.s.width) > CELL * 2 ||
-        Math.abs(el.offsetHeight - b.s.height) > CELL * 2
+        Math.abs(b.shape.offsetWidth - b.s.width) > CELL * 2 ||
+        Math.abs(b.shape.offsetHeight - b.s.height) > CELL * 2
       )
-        b.s = new Scorch(b.box.width, b.box.height);
+        b.s = new Scorch(b.box.width, b.box.height, b.shape !== el);
     }
   }
 
   private burnOf(el: HTMLElement, box: DOMRect) {
     let b = this.burns.get(el);
     if (!b) {
+      const shape = el.querySelector<HTMLElement>("[data-burn-shape],picture,img") ?? el;
+      if (shape !== el) box = shape.getBoundingClientRect();
       b = {
         el,
+        shape,
         box,
-        radius: radiusOf(el),
-        s: new Scorch(box.width, box.height),
+        radius: radiusOf(shape),
+        s: new Scorch(box.width, box.height, shape !== el),
         filter: el.style.filter,
         shown: el.style.filter,
       };
@@ -603,7 +607,7 @@ export class PowerEngine {
     this.heldT = pressing ? this.heldT + dt : 0;
     if (pressing && this.power) {
       powerSound.charge(this.power, c.x, this.charged(), this.awake);
-      if (!wasCharged && this.heldT >= CHARGE) powerSound.ready(c.x);
+      if (!wasCharged && this.heldT >= CHARGE) powerSound.ready(this.power, c.x);
     }
     // Held, it starts weak and grows as it charges.
     this.might =
@@ -1494,7 +1498,7 @@ export class PowerEngine {
       this.blast(p, x, y, 1.3, m);
       return;
     }
-    powerSound.launch(x);
+    powerSound.launch(p, x);
     if (this.shots.length >= MAX_SHOTS) this.shots.shift();
     const [dx, dy] = this.aim([0, -1]);
     const speed = SHOT_SPEED * (0.85 + 0.15 * Math.sqrt(m));
@@ -1962,13 +1966,9 @@ export class PowerEngine {
     }
   }
 
-  /** The element itself darkens as it chars and pales as it frosts. */
   private show(b: Burn) {
-    const c = Math.round(Math.min(1, b.s.char * 0.6 + b.s.marks * 0.2) * 50) / 50;
     const i = Math.round(Math.min(1, b.s.icy * 1.5) * 20) / 20;
     let f = b.filter;
-    if (c > 0)
-      f += ` sepia(${0.45 * c}) saturate(${1 - 0.6 * c}) brightness(${1 - 0.72 * c}) contrast(${1 + 0.25 * c})`;
     if (i > 0) f += ` saturate(${1 - 0.35 * i}) brightness(${1 + 0.1 * i})`;
     f = f.trim();
     if (f === b.shown) return;
@@ -1990,7 +1990,7 @@ export class PowerEngine {
     this.rings = [];
   }
 
-  draw(g: CanvasRenderingContext2D, dpr: number) {
+  draw(g: CanvasRenderingContext2D, dpr: number, soft: CanvasRenderingContext2D) {
     const time = performance.now() / 1000;
     const c = this.pointer;
     const on = c.x > -1e4;
@@ -2016,6 +2016,10 @@ export class PowerEngine {
       s.drawIcicles(g, box.left, box.top);
       s.bloom(g, box.left, box.top);
     }
+    const sharp = g;
+    g = soft;
+    g.setTransform(dpr / 2, 0, 0, dpr / 2, 0, 0);
+    g.clearRect(0, 0, (g.canvas.width * 2) / dpr, (g.canvas.height * 2) / dpr);
     g.globalCompositeOperation = "lighter";
     const light = this.flames[Math.floor(SHADES * 0.45)]!;
     for (const b of this.burns.values()) {
@@ -2053,6 +2057,7 @@ export class PowerEngine {
       }
       if (sprite) g.drawImage(sprite, b.x - b.size, b.y - b.size, b.size * 2, b.size * 2);
     }
+    g = sharp;
     // Beads of water: dark where they bend the light, a bright rim and a highlight.
     for (const b of this.bits) {
       if (b.kind !== Kind.Bead) continue;
@@ -2074,7 +2079,7 @@ export class PowerEngine {
       g.arc(b.x - r * 0.35, b.y - r * 0.4, Math.max(0.5, r * 0.28), 0, TAU);
       g.fill();
     }
-    this.drawLight(g, dpr, time);
+    this.drawLight(g, dpr, time, soft);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.drawMatter(g);
     this.drawUlt(g, time);
@@ -2097,7 +2102,13 @@ export class PowerEngine {
   }
 
   /** Everything that gives off light, added on. */
-  private drawLight(g: CanvasRenderingContext2D, dpr: number, time: number) {
+  private drawLight(
+    g: CanvasRenderingContext2D,
+    dpr: number,
+    time: number,
+    soft: CanvasRenderingContext2D,
+  ) {
+    soft.globalCompositeOperation = "lighter";
     g.globalCompositeOperation = "lighter";
     g.lineCap = "round";
     for (const b of this.bits) {
@@ -2107,23 +2118,23 @@ export class PowerEngine {
           // Hot and white-yellow at birth, cooling through orange to a dull red, drawn out along the
           // way it moves so the flame reads as a tongue, not a dot.
           const shade = Math.min(SHADES - 1, Math.floor((1 - u) ** 1.3 * SHADES));
-          g.globalAlpha = 0.5 * (1 - u) ** 1.1 * Math.min(1, b.age * 25);
+          soft.globalAlpha = 0.5 * (1 - u) ** 1.1 * Math.min(1, b.age * 25);
           const s = b.size * (0.6 + 0.8 * u);
           const speed = Math.hypot(b.vx, b.vy);
           const long = 1 + Math.min(speed / 260, 1.3);
           const cos = speed > 1 ? b.vx / speed : 1;
           const sin = speed > 1 ? b.vy / speed : 0;
           const thin = 1 / Math.sqrt(long);
-          g.setTransform(
-            cos * long * dpr,
-            sin * long * dpr,
-            -sin * thin * dpr,
-            cos * thin * dpr,
-            b.x * dpr,
-            b.y * dpr,
+          soft.setTransform(
+            cos * long * (dpr / 2),
+            sin * long * (dpr / 2),
+            -sin * thin * (dpr / 2),
+            cos * thin * (dpr / 2),
+            b.x * (dpr / 2),
+            b.y * (dpr / 2),
           );
-          g.drawImage(this.flames[shade]!, -s, -s, s * 2, s * 2);
-          g.setTransform(dpr, 0, 0, dpr, 0, 0);
+          soft.drawImage(this.flames[shade]!, -s, -s, s * 2, s * 2);
+          soft.setTransform(dpr / 2, 0, 0, dpr / 2, 0, 0);
           break;
         }
         case Kind.Spark:

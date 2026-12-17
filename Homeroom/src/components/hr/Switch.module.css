@@ -30,3 +30,8 @@
   font-size: var(--text-xs);
   color: var(--text-dim);
 }
+.row button {
+  border: 0;
+  padding: 0;
+  background: none;
+}

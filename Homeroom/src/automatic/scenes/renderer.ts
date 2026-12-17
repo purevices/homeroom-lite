@@ -1,4 +1,5 @@
 import type { ThemeId } from "../themes";
+import { whenIdle } from "./frames";
 import { fragmentFor, layerFragment } from "./shaders";
 
 const VERTEX = `#version 300 es
@@ -11,7 +12,9 @@ export type Shade = { x: number; y: number; width: number; height: number } | nu
 export class SceneRenderer {
   private gl: WebGL2RenderingContext;
   private program: WebGLProgram;
-  private u: Record<"res" | "time" | "i" | "accent" | "shade", WebGLUniformLocation | null>;
+  private buffer: WebGLBuffer | null = null;
+  private complete: (sync?: boolean) => boolean;
+  private u!: Record<"res" | "time" | "i" | "accent" | "shade", WebGLUniformLocation | null>;
   accent: [number, number, number] = [0.5, 0.7, 1];
   shade: Shade = null;
 
@@ -31,8 +34,14 @@ export class SceneRenderer {
     if (!gl) throw new Error("WebGL2 is unavailable");
     this.gl = gl;
     this.program = link(gl, VERTEX, fragmentFor(theme));
-    gl.useProgram(this.program);
-    const buffer = gl.createBuffer();
+    this.complete = completion(gl, this.program);
+  }
+  ready(sync = false) {
+    if (this.u) return true;
+    if (!this.complete(sync)) return false;
+    const { gl, program } = this;
+    gl.useProgram(program);
+    const buffer = (this.buffer = gl.createBuffer());
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const position = gl.getAttribLocation(this.program, "aPos");
@@ -46,6 +55,7 @@ export class SceneRenderer {
       accent: at("uAccent"),
       shade: at("uShade"),
     };
+    return true;
   }
 
   render(time: number, intensity: number) {
@@ -63,6 +73,13 @@ export class SceneRenderer {
   }
 
   dispose() {
+    this.gl.useProgram(null);
+    this.gl.deleteBuffer(this.buffer);
+    this.gl.deleteProgram(this.program);
+  }
+
+  /** Gives the context back. Only for a canvas that is gone: the same canvas can't get another. */
+  release() {
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 }
@@ -83,9 +100,12 @@ export type LayerInput = {
  * copies in. Throws if WebGL2 or the shader is unavailable.
  */
 export class LayerRenderer {
+  private program: WebGLProgram;
   readonly canvas = document.createElement("canvas");
   private gl: WebGL2RenderingContext;
-  private u: Record<
+  private buffer: WebGLBuffer | null = null;
+  private complete: (sync?: boolean) => boolean;
+  private u!: Record<
     "res" | "size" | "time" | "i" | "accent" | "pointer" | "tune",
     WebGLUniformLocation | null
   >;
@@ -100,9 +120,15 @@ export class LayerRenderer {
     });
     if (!gl) throw new Error("WebGL2 is unavailable");
     this.gl = gl;
-    const program = link(gl, VERTEX, layerFragment(body));
+    this.program = link(gl, VERTEX, layerFragment(body));
+    this.complete = completion(gl, this.program);
+  }
+  ready() {
+    if (this.u) return true;
+    if (!this.complete()) return false;
+    const { gl, program } = this;
     gl.useProgram(program);
-    const buffer = gl.createBuffer();
+    const buffer = (this.buffer = gl.createBuffer());
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const position = gl.getAttribLocation(program, "aPos");
@@ -118,6 +144,7 @@ export class LayerRenderer {
       pointer: at("uPointer"),
       tune: at("uTune"),
     };
+    return true;
   }
 
   /** Draws a width x height CSS px strip at scale device px per CSS px. */
@@ -160,16 +187,14 @@ function link(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
     const shader = gl.createShader(type)!;
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-      throw new Error(gl.getShaderInfoLog(shader) ?? "shader did not compile");
     return shader;
   };
   const program = gl.createProgram()!;
-  gl.attachShader(program, compile(gl.VERTEX_SHADER, vertex));
-  gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragment));
+  for (const shader of [compile(gl.VERTEX_SHADER, vertex), compile(gl.FRAGMENT_SHADER, fragment)]) {
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-    throw new Error(gl.getProgramInfoLog(program) ?? "program did not link");
   return program;
 }
 
@@ -200,39 +225,18 @@ export const STILL_TIME: Record<ThemeId, number> = {
   desert: 21.1,
 };
 
-const stills = new Map<string, Promise<string | null>>();
-let queue: Promise<unknown> = Promise.resolve();
-
-/** A still frame of a theme's scene as an image URL, rendered once and cached. null without WebGL2. */
-export function sceneStill(theme: ThemeId, width: number, height: number, intensity = 0.8) {
-  const key = `${theme}:${width}x${height}:${intensity}`;
-  let still = stills.get(key);
-  if (!still) {
-    // One at a time, a frame apart, so opening Settings never stalls the page.
-    still = queue.then(
-      () =>
-        new Promise<string | null>((resolve) =>
-          requestAnimationFrame(() => {
-            const canvas = document.createElement("canvas");
-            canvas.width = width;
-            canvas.height = height;
-            let renderer: SceneRenderer | null = null;
-            try {
-              renderer = new SceneRenderer(canvas, theme, { keepPixels: true });
-              renderer.accent = accentOf(theme);
-              renderer.render(STILL_TIME[theme], intensity);
-              resolve(canvas.toDataURL("image/jpeg", 0.92));
-            } catch (error) {
-              console.error(`Scene ${theme}:`, error);
-              resolve(null);
-            } finally {
-              renderer?.dispose();
-            }
-          }),
-        ),
-    );
-    queue = still;
-    stills.set(key, still);
-  }
-  return still;
+function completion(gl: WebGL2RenderingContext, program: WebGLProgram) {
+  const ext = gl.getExtension("KHR_parallel_shader_compile");
+  let idle = false;
+  if (!ext)
+    whenIdle(() => {
+      idle = true;
+    }, 500);
+  return (sync = false) => {
+    if (!sync && (ext ? !gl.getProgramParameter(program, ext.COMPLETION_STATUS_KHR) : !idle))
+      return false;
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+      throw new Error(gl.getProgramInfoLog(program) ?? "Link failed");
+    return true;
+  };
 }
