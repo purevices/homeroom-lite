@@ -5,7 +5,7 @@ import { sendDesktopRequest } from "../components/classbell/desktop";
 // and has an installer, the top bar shows a green Update button; clicking it has the host download
 // the MSI, run it and reopen Homeroom (host/src/update.rs).
 
-export const VERSION = "1.2.1";
+export const VERSION = "1.3.0";
 
 const LATEST = "https://api.github.com/repos/purevices/homeroom-lite/releases/latest";
 /** Looked again this often while Homeroom runs, and when the window comes back after this long. */

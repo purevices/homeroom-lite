@@ -8,6 +8,17 @@
   pointer-events: none;
 }
 
+/* The cursor's own small canvas: moved with a transform as often as the screen refreshes, while the
+   simulation draws at 60. Between the two layers, so flames still pass over it. */
+.cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  pointer-events: none;
+  will-change: transform;
+}
+
 /* While a power is on, a clear sheet takes the cursor so a press plays the power, not a click. */
 .sheet {
   position: fixed;

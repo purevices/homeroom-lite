@@ -139,6 +139,8 @@ type Burn = {
   shown: string;
 };
 
+/** The cursor's speed is measured over this long, ms: long enough to smooth out whole-pixel steps. */
+const LOOK = 40;
 const CAP = 3000;
 /** How long waking a power takes, s. */
 const RISE = 0.9;
@@ -158,6 +160,8 @@ const MAX_BOLTS = 48;
 const MAX_FLAMES = 600;
 /** Past this many elements alight, a strike only scorches. */
 const MAX_BURNING = 12;
+/** Marks a flame thrown by hand (its `turn`): hotter than one rising off something already burning. */
+const THROWN = 1;
 /** How many elements may redraw their ice in one frame. */
 const ICE_PER_FRAME = 3;
 /** How long each awakening act runs, s. */
@@ -229,6 +233,10 @@ function scorchFor(el: HTMLElement, box: DOMRect, picture: boolean, radius: numb
 export class PowerEngine {
   power: PowerKind | null = null;
   pointer = { x: -1e5, y: -1e5, vx: 0, vy: 0, at: 0, down: false };
+  /** Where the pointer has been in the last LOOK ms: time, x, y. */
+  private path: number[] = [];
+  /** Where it was at the last step: what it throws is spread along the way from there. */
+  private from = { x: -1e5, y: -1e5 };
   private bits: Bit[] = [];
   private bolts: Bolt[] = [];
   private burns = new Map<HTMLElement, Burn>();
@@ -265,6 +273,7 @@ export class PowerEngine {
     y: number;
     hit: { el: HTMLElement; box: DOMRect } | null;
     first: boolean;
+    force: number;
   }[] = [];
   /** The act the power puts on as it wakes, how far into it (s), and where. */
   private ult: PowerKind | null = null;
@@ -390,6 +399,31 @@ export class PowerEngine {
     }
   }
 
+  /** The pointer was at (x, y) at time t (ms, the page's clock). */
+  track(x: number, y: number, t: number) {
+    const c = this.pointer;
+    const p = this.path;
+    // Kept short here too: no steps run while the powers are off.
+    while (p.length && t - p[0]! > LOOK) p.splice(0, 3);
+    p.push(t, x, y);
+    c.x = x;
+    c.y = y;
+    c.at = t;
+  }
+
+  /** The pointer's speed over the last LOOK ms. It falls to nothing as soon as the hand stops. */
+  private clock(now: number) {
+    const c = this.pointer;
+    const p = this.path;
+    let i = 0;
+    while (i < p.length && now - p[i]! > LOOK) i += 3;
+    if (i) p.splice(0, i);
+    const n = p.length;
+    const span = n < 6 ? 0 : (now - p[0]!) / 1000;
+    c.vx = span > 0.004 ? (p[n - 2]! - p[1]!) / span : 0;
+    c.vy = span > 0.004 ? (p[n - 1]! - p[2]!) / span : 0;
+  }
+
   /** A power is on but nothing is moving except the cursor art: a slower tick will do until the
    *  cursor moves (which asks for a frame straight away). */
   quiet() {
@@ -436,18 +470,21 @@ export class PowerEngine {
   private steer(dt: number) {
     const c = this.pointer;
     const speed = Math.hypot(c.vx, c.vy);
-    if (speed < (c.down ? 30 : 120)) return;
+    if (speed < (c.down ? 60 : 80)) return;
     const nx = c.vx / speed;
     const ny = c.vy / speed;
     if (!this.heading) {
       this.heading = [nx, ny];
       return;
     }
-    const k = Math.min(1, dt * (c.down ? 30 : 18));
-    const hx = this.heading[0] + (nx - this.heading[0]) * k;
-    const hy = this.heading[1] + (ny - this.heading[1]) * k;
-    const len = Math.hypot(hx, hy);
-    this.heading = len > 0.01 ? [hx / len, hy / len] : [nx, ny];
+    // Turned by angle, the short way round: easing the vector stuck when the hand doubled back, since
+    // half way to the opposite direction is no direction.
+    const [hx, hy] = this.heading;
+    const off = Math.atan2(hx * ny - hy * nx, hx * nx + hy * ny);
+    // A slow hand turns it gently: over so few pixels its direction is mostly rounding.
+    const sure = clamp(speed / 240, 0.25, 1);
+    const a = Math.atan2(hy, hx) + off * (1 - Math.exp(-dt * (c.down ? 42 : 22) * sure));
+    this.heading = [Math.cos(a), Math.sin(a)];
   }
 
   private scan(now: number, h: number, w: number) {
@@ -553,6 +590,16 @@ export class PowerEngine {
     });
   }
 
+  /** Throws a bit from the cursor: somewhere along the way it came since the last step, and as far on
+   *  as it would have flown since, so a fast sweep is one stream and not a clump a frame. */
+  private throwBit(bit: New, dt: number) {
+    const c = this.pointer;
+    const f = Math.random();
+    bit.x += (this.from.x - c.x) * (1 - f) - bit.vx * dt * f;
+    bit.y += (this.from.y - c.y) * (1 - f) - bit.vy * dt * f;
+    this.emit(bit);
+  }
+
   private puffs(kind: Kind, x: number, y: number, amount: number) {
     const n = Math.min(12, Math.floor(amount * 6 + Math.random()));
     for (let i = 0; i < n; i++) {
@@ -582,6 +629,9 @@ export class PowerEngine {
 
   step(dt: number, w: number, h: number, now: number) {
     const c = this.pointer;
+    this.clock(now);
+    // Not from a far corner when it has just come back to the window.
+    if (c.x <= -1e4 || this.from.x <= -1e4) this.from = { x: c.x, y: c.y };
     // Held counts as here, however long the hand stays still.
     const here = (c.down || now - c.at < 4000) && c.x > -1e4;
     this.time = now / 1000;
@@ -628,11 +678,12 @@ export class PowerEngine {
       powerSound.charge(this.power, c.x, this.charged(), this.awake);
       if (!wasCharged && this.heldT >= CHARGE) powerSound.ready(this.power, c.x);
     }
-    // Held, it starts weak and grows as it charges.
-    this.might =
-      affinity(this.power, this.theme) *
-      (this.awake ? 2 : 1) *
-      (pressing ? 0.55 + 0.9 * this.charged() : 1);
+    // Held, it grows as it charges; fire and lightning hit hard from the first moment.
+    const ramp =
+      this.power === "fire" || this.power === "lightning"
+        ? 0.85 + 0.75 * this.charged()
+        : 0.55 + 0.9 * this.charged();
+    this.might = affinity(this.power, this.theme) * (this.awake ? 2 : 1) * (pressing ? ramp : 1);
     for (const l of this.landing) {
       l.t -= dt;
       if (l.t > 0) continue;
@@ -640,7 +691,7 @@ export class PowerEngine {
         this.flashOnce(Math.min(1.6, 0.8 + 0.3 * this.might));
         if (!this.paused) powerSound.strike(l.x);
       }
-      this.impact(l.x, l.y, l.hit);
+      this.impact(l.x, l.y, l.hit, l.force);
     }
     this.landing = this.landing.filter((l) => l.t > 0);
     if (this.power || this.burns.size) this.scan(now, h, w);
@@ -661,6 +712,7 @@ export class PowerEngine {
     this.bolts = this.bolts.filter((b) => b.age < b.life);
     this.flash = Math.max(0, this.flash - dt * 9);
     this.move(dt, h, here);
+    this.from = { x: c.x, y: c.y };
   }
 
   /** Moves every bit on: its own motion, then what the power at the cursor does to it. */
@@ -695,7 +747,13 @@ export class PowerEngine {
           const hit = this.under(b.x, b.y);
           if (hit) {
             const burn = this.burnOf(hit.el, hit.box);
-            burn.s.heat(b.x - hit.box.left, b.y - hit.box.top, 7, dt * 3.2 * (1 - u));
+            const thrown = b.turn === THROWN;
+            burn.s.heat(
+              b.x - hit.box.left,
+              b.y - hit.box.top,
+              thrown ? 10 : 7,
+              dt * (thrown ? 6 : 3.2) * (1 - u),
+            );
           }
           break;
         }
@@ -968,34 +1026,52 @@ export class PowerEngine {
     const [dx, dy] = this.aim([0, -1]);
     // The pilot flame, and while held a stream of flame thrown the way the cursor goes: more of it,
     // further and hotter, the stronger the power is.
-    for (let i = count((held ? 340 : 50) * Math.min(m, 2.2)); i > 0; i--) {
-      const speed = (held ? rand(200, 360) : rand(20, 60)) * far;
+    for (let i = count((held ? 260 : 50) * Math.min(m, 2.2)); i > 0; i--) {
+      const speed = (held ? rand(230, 400) : rand(20, 60)) * far;
       const spread = rand(-0.25, 0.25) * speed;
-      this.emit({
-        kind: Kind.Flame,
-        x: c.x + rand(-3, 3),
-        y: c.y + rand(-3, 3),
-        vx: dx * speed - dy * spread + (held ? c.vx * 0.3 : 0),
-        vy: dy * speed + dx * spread + (held ? c.vy * 0.3 : 0),
-        life: held ? rand(0.45, 0.85) : rand(0.3, 0.55),
-        size: (held ? rand(12, 22) : rand(7, 12)) * Math.min(1.6, far),
-      });
+      this.throwBit(
+        {
+          kind: Kind.Flame,
+          x: c.x + rand(-3, 3),
+          y: c.y + rand(-3, 3),
+          vx: dx * speed - dy * spread + (held ? c.vx * 0.15 : 0),
+          vy: dy * speed + dx * spread + (held ? c.vy * 0.15 : 0),
+          life: held ? rand(0.45, 0.85) : rand(0.3, 0.55),
+          size: (held ? rand(13, 25) : rand(7, 12)) * Math.min(1.6, far),
+          turn: held ? THROWN : 0,
+        },
+        dt,
+      );
     }
     if (held) {
       for (let i = count(30 * m); i > 0; i--) {
-        this.emit({
-          kind: Kind.Spark,
-          x: c.x,
-          y: c.y,
-          vx: dx * rand(200, 420) * far + rand(-80, 80),
-          vy: dy * rand(200, 420) * far + rand(-80, 80) - 60,
-          life: rand(0.4, 0.9),
-          size: rand(2, 4),
-        });
+        this.throwBit(
+          {
+            kind: Kind.Spark,
+            x: c.x,
+            y: c.y,
+            vx: dx * rand(200, 420) * far + rand(-80, 80),
+            vy: dy * rand(200, 420) * far + rand(-80, 80) - 60,
+            life: rand(0.4, 0.9),
+            size: rand(2, 4),
+          },
+          dt,
+        );
       }
       for (let i = count(8); i > 0; i--)
         this.puffs(Kind.Smoke, c.x + dx * 90 * far, c.y + dy * 90 * far - 30, 0.17);
     }
+    // The jet burns through what it plays on, all the way along.
+    if (held)
+      for (let along = 0; along <= 200; along += 50) {
+        const x = c.x + dx * along * far;
+        const y = c.y + dy * along * far;
+        const on = this.under(x, y);
+        if (!on) continue;
+        const { s } = this.burnOf(on.el, on.box);
+        s.heat(x - on.box.left, y - on.box.top, 36 * far, dt * 4 * m);
+        s.sear(x - on.box.left, y - on.box.top, 36 * far, dt * 2 * m);
+      }
     // The pilot flame itself warms what it touches.
     const touched = this.under(c.x, c.y);
     if (touched) {
@@ -1003,8 +1079,8 @@ export class PowerEngine {
       burn.s.heat(
         c.x - touched.box.left,
         c.y - touched.box.top,
-        8 * far,
-        dt * (held ? 2 : 0.8) * m,
+        (held ? 16 : 8) * far,
+        dt * (held ? 5 : 0.8) * m,
       );
     }
     const steam = touchScene(
@@ -1040,15 +1116,18 @@ export class PowerEngine {
     for (let i = count(300 * Math.min(m, 2.2)); i > 0; i--) {
       const speed = rand(300, 520) * far;
       const spread = rand(-0.34, 0.34) * speed;
-      this.emit({
-        kind: Kind.Drop,
-        x: c.x + rand(-2, 2),
-        y: c.y + rand(-2, 2),
-        vx: dx * speed - dy * spread + c.vx * 0.3,
-        vy: dy * speed + dx * spread + c.vy * 0.3,
-        life: rand(0.14, 0.4),
-        size: rand(1.3, 2.4) * Math.min(1.4, far),
-      });
+      this.throwBit(
+        {
+          kind: Kind.Drop,
+          x: c.x + rand(-2, 2),
+          y: c.y + rand(-2, 2),
+          vx: dx * speed - dy * spread + c.vx * 0.15,
+          vy: dy * speed + dx * spread + c.vy * 0.15,
+          life: rand(0.14, 0.4),
+          size: rand(1.3, 2.4) * Math.min(1.4, far),
+        },
+        dt,
+      );
     }
     for (let i = count(16 * m); i > 0; i--) {
       const along = rand(20, 120) * far;
@@ -1107,16 +1186,19 @@ export class PowerEngine {
     for (let i = count(170 * Math.min(m, 2.2)); i > 0; i--) {
       const speed = rand(120, 320) * far;
       const spread = rand(-0.4, 0.4) * speed;
-      this.emit({
-        kind: Kind.Frost,
-        x: c.x + rand(-3, 3),
-        y: c.y + rand(-3, 3),
-        vx: dx * speed - dy * spread + c.vx * 0.2,
-        vy: dy * speed + dx * spread + c.vy * 0.2,
-        life: rand(0.45, 0.95),
-        size: rand(1, 2.8),
-        turn: rand(-6, 6),
-      });
+      this.throwBit(
+        {
+          kind: Kind.Frost,
+          x: c.x + rand(-3, 3),
+          y: c.y + rand(-3, 3),
+          vx: dx * speed - dy * spread + c.vx * 0.1,
+          vy: dy * speed + dx * spread + c.vy * 0.1,
+          life: rand(0.45, 0.95),
+          size: rand(1, 2.8),
+          turn: rand(-6, 6),
+        },
+        dt,
+      );
     }
     for (let i = count(14 * m); i > 0; i--) {
       const along = rand(20, 80) * far;
@@ -1170,15 +1252,18 @@ export class PowerEngine {
         const a = rand(0, TAU);
         const out = moving ? [dx, dy] : [Math.cos(a), Math.sin(a)];
         const speed = rand(350, 650) * far;
-        this.emit({
-          kind: Kind.Dust,
-          x: c.x + rand(-18, 18),
-          y: c.y + rand(-18, 18),
-          vx: out[0]! * speed + rand(-60, 60),
-          vy: out[1]! * speed + rand(-60, 60),
-          life: rand(0.5, 1),
-          size: rand(0.7, 1.5),
-        });
+        this.throwBit(
+          {
+            kind: Kind.Dust,
+            x: c.x + rand(-18, 18),
+            y: c.y + rand(-18, 18),
+            vx: out[0]! * speed + rand(-60, 60),
+            vy: out[1]! * speed + rand(-60, 60),
+            life: rand(0.5, 1),
+            size: rand(0.7, 1.5),
+          },
+          dt,
+        );
       }
     }
     // It blows flames out and dries what is wet: a fire in a strong wind stops spreading.
@@ -1210,7 +1295,7 @@ export class PowerEngine {
     this.charge += dt;
     if (held && this.charge >= this.wait) {
       this.charge = 0;
-      this.wait = rand(0.18, 0.34) / Math.sqrt(m);
+      this.wait = Math.max(0.2, rand(0.22, 0.34) / Math.sqrt(m));
       const many = m >= 3 ? 3 : m >= 1.6 ? 2 : 1;
       const taken = new Set<HTMLElement>();
       for (let i = 0; i < many; i++) this.strike(taken, i === 0);
@@ -1226,38 +1311,54 @@ export class PowerEngine {
   }
 
   /** One strike from the cursor to something near it (nearer more likely, and the way it is aimed),
-   *  or into the air. A stronger power reaches further and hits harder. */
-  private strike(taken: Set<HTMLElement>, first: boolean) {
+   *  or into the air. The first of a volley always takes what is under the cursor. A stronger power
+   *  reaches further and hits harder; `force` is how heavy this one bolt is. */
+  private strike(taken: Set<HTMLElement>, first: boolean, force = 1) {
     const c = this.pointer;
     const m = this.might;
     const range = 260 * Math.sqrt(m);
     let best: { el: HTMLElement; box: DOMRect; x: number; y: number } | null = null;
     let score = 0;
     const [hx, hy] = this.aim([0, 0]);
-    for (const { el, box } of this.boxes) {
-      if (taken.has(el)) continue;
-      let x = clamp(c.x, box.left, box.right);
-      let y = clamp(c.y, box.top, box.bottom);
-      const d = Math.hypot(x - c.x, y - c.y);
-      if (d > range) continue;
-      if (d < 30) {
-        // Under the cursor: strike somewhere on it away from the cursor.
-        x = box.left + rand(0.15, 0.85) * box.width;
-        y = box.top + rand(0.2, 0.8) * box.height;
-        if (Math.hypot(x - c.x, y - c.y) < 40) continue;
-      } else {
-        x += (box.left + box.width / 2 - x) * rand(0.1, 0.4);
-        y += (box.top + box.height / 2 - y) * rand(0.1, 0.4);
-      }
-      const dl = Math.hypot(x - c.x, y - c.y) || 1;
-      const facing =
-        hx || hy ? 0.25 + 0.75 * Math.max(0, ((x - c.x) * hx + (y - c.y) * hy) / dl) : 1;
-      const v = Math.random() * (1 - d / range) ** 2 * facing;
-      if (v > score) {
-        score = v;
+    const pointed = first ? this.under(c.x, c.y) : null;
+    if (pointed && !taken.has(pointed.el)) {
+      // Somewhere on it, far enough off that the bolt can be seen.
+      const { el, box } = pointed;
+      let off = -1;
+      for (let i = 0; i < 4 && off < 40; i++) {
+        const x = box.left + rand(0.15, 0.85) * box.width;
+        const y = box.top + rand(0.2, 0.8) * box.height;
+        const d = Math.hypot(x - c.x, y - c.y);
+        if (d > range || (best && d < off)) continue;
+        off = d;
         best = { el, box, x, y };
       }
     }
+    if (!best)
+      for (const { el, box } of this.boxes) {
+        if (taken.has(el)) continue;
+        let x = clamp(c.x, box.left, box.right);
+        let y = clamp(c.y, box.top, box.bottom);
+        const d = Math.hypot(x - c.x, y - c.y);
+        if (d > range) continue;
+        if (d < 30) {
+          // Under the cursor: strike somewhere on it away from the cursor.
+          x = box.left + rand(0.15, 0.85) * box.width;
+          y = box.top + rand(0.2, 0.8) * box.height;
+          if (Math.hypot(x - c.x, y - c.y) < 40) continue;
+        } else {
+          x += (box.left + box.width / 2 - x) * rand(0.1, 0.4);
+          y += (box.top + box.height / 2 - y) * rand(0.1, 0.4);
+        }
+        const dl = Math.hypot(x - c.x, y - c.y) || 1;
+        const facing =
+          hx || hy ? 0.25 + 0.75 * Math.max(0, ((x - c.x) * hx + (y - c.y) * hy) / dl) : 1;
+        const v = Math.random() * (1 - d / range) ** 2 * facing;
+        if (v > score) {
+          score = v;
+          best = { el, box, x, y };
+        }
+      }
     let tx: number;
     let ty: number;
     if (best) {
@@ -1271,10 +1372,17 @@ export class PowerEngine {
       tx = c.x + Math.cos(a) * len;
       ty = c.y + Math.sin(a) * len;
     }
-    const bolt = strike(c.x, c.y, tx, ty, 2.2 * Math.min(1.8, Math.sqrt(m)), Math.min(2, m));
+    const bolt = strike(
+      c.x,
+      c.y,
+      tx,
+      ty,
+      3 * (this.calm ? 1 : force) * Math.min(1.8, Math.sqrt(m)),
+      Math.min(2, m),
+    );
     this.addBolt(bolt);
     // It lands when the leader reaches the target, not before.
-    this.landing.push({ t: bolt.lead, x: tx, y: ty, hit: best, first });
+    this.landing.push({ t: bolt.lead, x: tx, y: ty, hit: best, first, force });
   }
 
   /** Adds a bolt, at most MAX_BOLTS on the window: past that a new spark is dropped, or the oldest
@@ -1303,9 +1411,11 @@ export class PowerEngine {
   }
 
   /** What a strike does where it lands. */
-  private impact(x: number, y: number, hit: { el: HTMLElement; box: DOMRect } | null) {
+  private impact(x: number, y: number, hit: { el: HTMLElement; box: DOMRect } | null, force = 1) {
     const m = this.might;
-    this.emit({ kind: Kind.Burst, x, y, vx: 0, vy: 0, life: 0.45, size: 70 * Math.sqrt(m) });
+    // Capped, so the brightest part stays small enough not to count as a flash (WCAG 2.3.1).
+    const size = Math.min(100, 70 * Math.sqrt(m * force));
+    this.emit({ kind: Kind.Burst, x, y, vx: 0, vy: 0, life: 0.45, size });
     for (let i = Math.min(24, Math.round(14 * Math.sqrt(m))); i > 0; i--) {
       const a = rand(0, TAU);
       const v = rand(100, 380) * Math.sqrt(m);
@@ -1345,8 +1455,9 @@ export class PowerEngine {
     }
     if (s.damp < 0.02) {
       // Dry: it lights where it lands, unless much is alight already (then it only scorches).
-      const dose = this.burningCount >= MAX_BURNING ? 0.25 : 1.7 * Math.min(2, m);
-      s.heat(lx, ly, 9 * Math.sqrt(m), dose);
+      const dose = this.burningCount >= MAX_BURNING ? 0.25 : 2.4 * Math.min(2, m) * force;
+      s.heat(lx, ly, 22 * Math.sqrt(m * force), dose);
+      s.sear(lx, ly, 14 * Math.sqrt(m * force), 0.9);
       return;
     }
     // Wet: it does not light, but the charge runs on through the water to the nearest few wet things.
@@ -1483,7 +1594,7 @@ export class PowerEngine {
       // Every strike at once, a shower of them.
       powerSound.impact(power, x, true);
       const taken = new Set<HTMLElement>();
-      for (let i = 0; i < 5; i++) this.strike(taken, i === 0);
+      for (let i = 0; i < 5; i++) this.strike(taken, i === 0, i === 0 ? 1.8 : 1);
       this.crackle(x, y, 6);
       this.ring(x, y, 150 * Math.sqrt(this.might), 0.4, HUE.lightning, 3);
       return;
@@ -1510,7 +1621,7 @@ export class PowerEngine {
         0.8,
       );
       this.addBolt(bolt);
-      this.landing.push({ t: bolt.lead, x, y, hit, first: true });
+      this.landing.push({ t: bolt.lead, x, y, hit, first: true, force: 1.5 });
       return;
     }
     if (p === "rewind") {
@@ -1726,8 +1837,8 @@ export class PowerEngine {
         for (const { el, box, k } of near) {
           const [lx, ly] = at(box);
           const dose =
-            this.burningCount >= MAX_BURNING ? 0.3 : 1.3 * (0.4 + 0.6 * k) * Math.min(2, m);
-          this.burnOf(el, box).s.heat(lx, ly, 14 * far, dose);
+            this.burningCount >= MAX_BURNING ? 0.3 : 2.2 * (0.4 + 0.6 * k) * Math.min(2, m);
+          this.burnOf(el, box).s.heat(lx, ly, 26 * far, dose);
         }
         touchScene(this.touch("fire", x, y, reach, 1, 0, -200), 1 / 20);
         touchScene(this.touch("wind", x, y, reach * 1.4, 1.2, 0, 0), 1 / 30);
@@ -1946,6 +2057,8 @@ export class PowerEngine {
         box.top - other.bottom,
       );
       if (gap > 18) continue;
+      // Enough is alight: what burns goes on burning, but the fire takes nothing new.
+      if (!cold && this.burningCount >= MAX_BURNING && !this.burns.get(el)?.s.burning) continue;
       const right = other.left >= box.right - 1;
       const left = other.right <= box.left + 1;
       const below = other.top >= box.bottom - 1;
@@ -2055,8 +2168,21 @@ export class PowerEngine {
     }
     if (this.power === "fire" && on && !this.paused) {
       const r = c.down ? 230 : 110;
+      const [dx, dy] = this.aim([0, -1]);
+      // Held, its light falls on what the jet is burning, and the jet is white-hot near its root (the root
+      // itself is the cursor: drawPointer).
+      const out = c.down ? 70 : 0;
       g.globalAlpha = c.down ? 0.2 : 0.12;
-      g.drawImage(light, c.x - r, c.y - r, r * 2, r * 2);
+      g.drawImage(light, c.x + dx * out - r, c.y + dy * out - r, r * 2, r * 2);
+      if (c.down) {
+        const hot = this.flames[SHADES - 1]!;
+        const beat = 1 + 0.06 * Math.sin(time * 23);
+        for (let i = 1; i < 3; i++) {
+          const s = (26 - 6 * i) * beat;
+          g.globalAlpha = 0.5 - 0.12 * i;
+          g.drawImage(hot, c.x + dx * i * 32 - s, c.y + dy * i * 32 - s, s * 2, s * 2);
+        }
+      }
     }
     // Smoke, mist and fog: soft and see-through, over the UI.
     g.globalCompositeOperation = "source-over";
@@ -2106,8 +2232,6 @@ export class PowerEngine {
     drawBolts(g, this.bolts);
     this.drawRings(g);
     this.drawHose(g, time);
-    this.drawCursor(g, time);
-    this.drawCharge(g, time);
     this.drawWaking(g, time);
     if (this.flash > 0) {
       g.globalCompositeOperation = "lighter";
@@ -2227,13 +2351,6 @@ export class PowerEngine {
     }
     // Only flames draw on the soft layer here, and each sets its own transform.
     if (this.flameCount) soft.setTransform(dpr / 2, 0, 0, dpr / 2, 0, 0);
-    // Lightning's glow where the cursor holds it.
-    if (this.power === "lightning" && this.pointer.x > -1e4 && !this.paused) {
-      const p = this.pointer;
-      const r = 16 + 3 * Math.sin(time * 40);
-      g.globalAlpha = 0.45;
-      g.drawImage(this.electric, p.x - r, p.y - r, r * 2, r * 2);
-    }
     g.globalCompositeOperation = "source-over";
   }
 
@@ -2346,7 +2463,37 @@ export class PowerEngine {
     }
   }
 
-  /** The cursor for each power (fire's is its own pilot flame). */
+  /** How far the cursor's art reaches from the pointer, px (its canvas is twice this). */
+  cursorReach() {
+    if (this.power !== "void") return 96;
+    return this.awake ? 456 : 160;
+  }
+
+  /** The cursor, drawn on its own small canvas (PowerLayer.tsx), which follows the pointer at the
+   *  screen's full rate. */
+  drawPointer(g: CanvasRenderingContext2D) {
+    const c = this.pointer;
+    // Under the impact frame, which covers everything.
+    if (!this.calm && this.hitT < 0.1) return;
+    const time = performance.now() / 1000;
+    if (this.power === "lightning" && c.x > -1e4 && !this.paused) {
+      const r = 16 + 3 * Math.sin(time * 40);
+      g.globalAlpha = 0.45;
+      g.drawImage(this.electric, c.x - r, c.y - r, r * 2, r * 2);
+    }
+    if (this.power === "fire" && c.x > -1e4 && !this.paused) {
+      // The root of the flame stays right under the hand; the flames it throws trail from it.
+      const r = (c.down ? 24 : 12) * (1 + 0.06 * Math.sin(time * 23));
+      g.globalCompositeOperation = "lighter";
+      g.globalAlpha = c.down ? 0.7 : 0.6;
+      g.drawImage(this.flames[SHADES - 1]!, c.x - r, c.y - r, r * 2, r * 2);
+    }
+    this.drawCursor(g, time);
+    this.drawCharge(g, time);
+    g.globalAlpha = 1;
+  }
+
+  /** The cursor for each power (fire's is the root of its own flame, above). */
   private drawCursor(g: CanvasRenderingContext2D, time: number) {
     const c = this.pointer;
     // Resting (Alt held): the system cursor is back, over the app.
@@ -3454,7 +3601,7 @@ export class PowerEngine {
               : rand(this.h * 0.4, this.h);
             const bolt = strike(tx + rand(-180, 180), -20, tx, ty, 2.8, 1.8, 0.65);
             this.addBolt(bolt);
-            this.landing.push({ t: bolt.lead, x: tx, y: ty, hit: pick, first: true });
+            this.landing.push({ t: bolt.lead, x: tx, y: ty, hit: pick, first: true, force: 1 });
           }
         }
         break;

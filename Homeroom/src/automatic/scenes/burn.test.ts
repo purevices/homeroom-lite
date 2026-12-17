@@ -105,4 +105,41 @@ describe("fire residue", () => {
     check();
     engine.clear();
   });
+
+  it("sears dry cells at once, while water and ice shield theirs", () => {
+    const dry = new Scorch(120, 64);
+    const wet = new Scorch(120, 64);
+    const iced = new Scorch(120, 64);
+    wet.soak(60, 32, 1000, 1);
+    iced["ice"].fill(0.5);
+    for (const s of [dry, wet, iced]) s.sear(60, 32, 30, 1);
+    const at = (s: Scorch) => s["fuel"][(32 / CELL) * s.cols + 60 / CELL]!;
+    expect(at(dry)).toBeLessThan(0.2);
+    expect(at(wet)).toBe(1);
+    expect(at(iced)).toBe(1);
+  });
+});
+
+describe("the pointer", () => {
+  it("reads its true speed at any event rate, and none once the hand stops", () => {
+    for (const gap of [1, 4, 16]) {
+      const engine = new PowerEngine();
+      let t = 1000;
+      for (; t <= 1200; t += gap) engine.track(t - 1000, 50, t);
+      t -= gap;
+      engine["clock"](t);
+      expect(engine.pointer.vx).toBeCloseTo(1000);
+      engine["clock"](t + 60);
+      expect(engine.pointer.vx).toBe(0);
+    }
+  });
+
+  it("turns the aim right round when the hand doubles back", () => {
+    const engine = new PowerEngine();
+    engine.pointer.down = true;
+    engine["heading"] = [1, 0];
+    engine.pointer.vx = -800;
+    for (let i = 0; i < 12; i++) engine["steer"](1 / 60);
+    expect(engine["heading"]![0]).toBeLessThan(-0.95);
+  });
 });

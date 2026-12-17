@@ -181,7 +181,7 @@ const PASSES: [number, string, number][] = [
   [16, "rgb(90,110,255)", 0.06],
   [9, "rgb(110,135,255)", 0.11],
   [4.5, "rgb(165,188,255)", 0.38],
-  [1.2, "rgb(248,250,255)", 1],
+  [1.5, "rgb(248,250,255)", 1],
 ];
 
 /** Draws all the bolts as added light, one pass at a time across them all (so the canvas state changes

@@ -397,6 +397,17 @@ export class Scorch {
     });
   }
 
+  /** Burns straight through a soft disc: an instant char mark where a jet or a bolt lands. Water and ice
+   *  shield what is under them. Call it with heat(), which wakes the grid. */
+  sear(x: number, y: number, radius: number, amount: number) {
+    this.around(x, y, radius, (k, f) => {
+      if (this.wet[k]! > 0.03 || this.ice[k]! > 0.03) return;
+      // A little is left to glow, and nothing gets its fuel back.
+      this.fuel[k] = Math.min(this.fuel[k]!, Math.max(0.06, this.fuel[k]! - amount * f));
+      this.scorch[k] = Math.max(this.scorch[k]!, Math.min(1, f * 1.6));
+    });
+  }
+
   /** Heat at (x, y), px from the top left (0 outside). */
   heatAt(x: number, y: number) {
     const k = this.cellOf(x, y);

@@ -17,6 +17,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
   const awake = useAwake();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const softRef = useRef<HTMLCanvasElement>(null);
+  const cursorRef = useRef<HTMLCanvasElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const engine = useRef<PowerEngine | null>(null);
   const wake = useRef<() => void>(() => {});
@@ -26,7 +27,8 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
     const sheet = sheetRef.current;
     const g = canvas?.getContext("2d");
     const soft = softRef.current?.getContext("2d");
-    if (!canvas || !sheet || !g || !soft) return;
+    const art = cursorRef.current?.getContext("2d");
+    if (!canvas || !sheet || !g || !soft || !art) return;
     const e = new PowerEngine();
     engine.current = e;
     let dpr = 1;
@@ -49,6 +51,28 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       soft.canvas.width = Math.ceil(canvas.width / 2);
       soft.canvas.height = Math.ceil(canvas.height / 2);
     };
+    // Half the cursor canvas, in screen pixels: the pointer sits on its middle pixel.
+    let half = 0;
+    /** Puts the cursor's canvas under the pointer, on whole screen pixels so it stays sharp. */
+    const place = () => {
+      const x = Math.round(e.pointer.x * dpr) - half;
+      const y = Math.round(e.pointer.y * dpr) - half;
+      art.canvas.style.transform = `translate(${x / dpr}px, ${y / dpr}px)`;
+    };
+    const drawCursor = () => {
+      const want = Math.ceil(e.cursorReach() * dpr);
+      if (want !== half) {
+        half = want;
+        art.canvas.width = art.canvas.height = half * 2;
+        art.canvas.style.width = art.canvas.style.height = `${(half * 2) / dpr}px`;
+      } else {
+        art.setTransform(1, 0, 0, 1, 0, 0);
+        art.clearRect(0, 0, half * 2, half * 2);
+      }
+      art.setTransform(dpr, 0, 0, dpr, half - e.pointer.x * dpr, half - e.pointer.y * dpr);
+      e.drawPointer(art);
+      place();
+    };
     const tune = (gap: number) => {
       if (gap > interval() * 0.00144) {
         slow += gap;
@@ -65,15 +89,16 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
         fast = 0;
       }
     };
-    const tick = () => {
+    const tick = (at = performance.now()) => {
       const wasAnimating = animating && frame !== 0;
       frame = timer = 0;
       animating = false;
       if (document.visibilityState !== "visible") return;
-      const now = performance.now();
-      const gap = (now - last) / 1000;
+      // Timed by the screen's own clock: when the script gets round to it varies by a few ms.
+      const gap = Math.max(0, at - last) / 1000;
       const dt = Math.min(gap, 0.25);
-      last = now;
+      last = at;
+      const now = performance.now();
       if (wasAnimating && gap < 0.25) tune(gap);
       try {
         // Big steps only happen while just the char is fading; the particles take small ones.
@@ -84,29 +109,33 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
         g.filter = "none";
         g.clearRect(0, 0, w, h);
         e.draw(g, dpr, soft);
+        drawCursor();
       } catch (err) {
         // One bad frame must not stop the layer for good.
         console.error(err);
         // And must not leave a clip or transform behind for the next.
         g.reset();
+        art.reset();
       }
       if (e.lively()) {
         if (e.quiet()) {
           // A power on and nothing moving but the cursor art: 30 frames a second is plenty until the
           // cursor moves again (which asks for a frame at once).
-          timer = window.setTimeout(tick, 33);
+          timer = window.setTimeout(() => tick(), 33);
         } else {
           animating = true;
           frame = nextFrame(tick);
         }
-      } else if (e.charred()) timer = window.setTimeout(tick, 500);
+      } else if (e.charred()) timer = window.setTimeout(() => tick(), 500);
     };
     const start = () => {
       if (frame) return;
+      // Cutting a slow tick short: the time since the last one still counts. Only a layer that had
+      // stopped starts its clock over.
+      if (!timer) last = performance.now();
       window.clearTimeout(timer);
       timer = 0;
-      last = performance.now();
-      animating = true;
+      animating = false;
       frame = nextFrame(tick);
     };
     wake.current = start;
@@ -144,36 +173,27 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       start();
     });
     setAltFire((x, y) => {
-      e.pointer.x = x;
-      e.pointer.y = y;
+      e.track(x, y, performance.now());
       e.altFire(x, y);
       start();
     });
     const onMove = (ev: PointerEvent) => {
-      const c = e.pointer;
       // An Alt let go while another window had the keys.
       if (e.paused && !ev.altKey) pass(false);
-      const now = performance.now();
-      const gap = (now - c.at) / 1000;
-      if (gap < 0.12 && gap > 0) {
-        c.vx = c.vx * 0.5 + ((ev.clientX - c.x) / Math.max(gap, 0.008)) * 0.5;
-        c.vy = c.vy * 0.5 + ((ev.clientY - c.y) / Math.max(gap, 0.008)) * 0.5;
-      } else {
-        c.vx = c.vy = 0;
-      }
-      c.x = ev.clientX;
-      c.y = ev.clientY;
-      c.at = now;
-      if (e.power) start();
+      // The mouse reports several times a refresh; they come in one event, each with its own time.
+      for (const p of ev.getCoalescedEvents?.() ?? []) e.track(p.clientX, p.clientY, p.timeStamp);
+      e.track(ev.clientX, ev.clientY, ev.timeStamp);
+      if (!e.power) return;
+      place();
+      start();
     };
     const onDown = (ev: PointerEvent) => {
       if (ev.button !== 0 || e.paused || !e.power) return;
       powerSound.press(e.power, ev.clientX);
       const c = e.pointer;
       c.down = true;
-      c.x = ev.clientX;
-      c.y = ev.clientY;
-      c.at = performance.now();
+      e.track(ev.clientX, ev.clientY, ev.timeStamp);
+      place();
       sheet.setPointerCapture(ev.pointerId);
       start();
     };
@@ -265,6 +285,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       {/* Over the app: the glass must not picture these as if they lay behind it (and redrawing
           the whole window into every moving glass is what stalled the awakenings). */}
       <canvas ref={canvasRef} className={styles.layer} aria-hidden data-glass-skip="" />
+      <canvas ref={cursorRef} className={styles.cursor} aria-hidden data-glass-skip="" />
       <canvas ref={softRef} className={styles.layer} aria-hidden data-glass-skip="" />
       <div
         ref={sheetRef}
