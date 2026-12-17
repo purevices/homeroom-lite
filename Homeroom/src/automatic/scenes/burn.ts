@@ -197,6 +197,9 @@ export class Scorch {
   private scorch: Float32Array;
   private ignite: Float32Array;
   private grain: Float32Array;
+  /** Opacity of the burnt plates and the pale cracks between them, fixed for this grid. */
+  private charAlpha: Float32Array;
+  private crack: Float32Array;
   /** Where burnt-out char goes to grey ash: soft patches, not dots. */
   private ashTone: Float32Array;
   /** Water on it, 0..1 (more than about 0.2 runs), and the dirt it has washed off and carries. */
@@ -281,11 +284,7 @@ export class Scorch {
   drips: { x: number; dirt: number; below: number }[] = [];
 
   private remainder = 0;
-  constructor(
-    width: number,
-    height: number,
-    private picture = false,
-  ) {
+  constructor(width: number, height: number, picture = false, radius = 0) {
     this.width = width;
     this.height = height;
     this.cols = Math.max(2, Math.ceil(width / CELL));
@@ -297,6 +296,8 @@ export class Scorch {
     this.scorch = new Float32Array(n);
     this.ignite = new Float32Array(n);
     this.grain = new Float32Array(n);
+    this.charAlpha = new Float32Array(n);
+    this.crack = new Float32Array(n);
     this.ashTone = new Float32Array(n);
     this.wet = new Float32Array(n);
     this.dirt = new Float32Array(n);
@@ -326,7 +327,25 @@ export class Scorch {
         this.grain[k] = Math.random();
         const a =
           noise(i / 3.5, j / 3.5, seed + 21) * 0.7 + noise(i / 1.5, j / 1.5, seed + 33) * 0.3;
-        this.ashTone[k] = clamp01((a - 0.55) / 0.3);
+        this.ashTone[k] = clamp01((a - 0.55) / 0.3) * (picture ? 0.15 : 0.2);
+        const plate = noise(i / 4.5, j / 4.5, seed + 71) + 0.08 * (fine - 0.5);
+        if (picture) {
+          // Ragged bites in from the rounded edge, with gaps between islands of char inside.
+          const x = (i + 0.5) * CELL;
+          const y = (j + 0.5) * CELL;
+          const dx = Math.min(x, width - x);
+          const dy = Math.min(y, height - y);
+          const edge =
+            dx < radius && dy < radius
+              ? radius - Math.hypot(radius - dx, radius - dy)
+              : Math.min(dx, dy);
+          const rim = clamp01(1.5 + 3 * fine - edge / CELL);
+          const patch = 0.9 * clamp01((plate - 0.59) * 7);
+          this.charAlpha[k] = 0.5 + 0.44 * Math.max(rim, patch);
+        } else {
+          this.charAlpha[k] = 0.82 + 0.14 * clamp01((plate - 0.25) * 2);
+          this.crack[k] = clamp01(1 - Math.abs(plate - 0.5) / 0.07);
+        }
       }
     }
     // Icicles hang here and there along the bottom, clear of the rounded corners.
@@ -346,6 +365,26 @@ export class Scorch {
     this.sootData = new ImageData(this.cols, this.rows);
     this.lightData = new ImageData(this.cols, this.rows);
     this.waterData = new ImageData(this.cols, this.rows);
+  }
+
+  /** Thin the char under a label or icon, feathering out over a cell and a half. */
+  keepClear(left: number, top: number, right: number, bottom: number) {
+    const i0 = Math.max(0, Math.floor(left / CELL) - 1);
+    const i1 = Math.min(this.cols, Math.ceil(right / CELL) + 1);
+    const j0 = Math.max(0, Math.floor(top / CELL) - 1);
+    const j1 = Math.min(this.rows, Math.ceil(bottom / CELL) + 1);
+    for (let j = j0; j < j1; j++) {
+      const y = (j + 0.5) * CELL;
+      const dy = Math.max(top - y, y - bottom, 0);
+      for (let i = i0; i < i1; i++) {
+        const x = (i + 0.5) * CELL;
+        const dx = Math.max(left - x, x - right, 0);
+        const distance = Math.hypot(dx, dy) / (1.5 * CELL);
+        const k = j * this.cols + i;
+        this.charAlpha[k] = Math.min(this.charAlpha[k]!, 0.47 + 0.49 * distance);
+        this.crack[k] = Math.min(this.crack[k]!, distance);
+      }
+    }
   }
 
   /** Adds heat in a soft disc at (x, y), px from the element's top left. */
@@ -843,19 +882,16 @@ export class Scorch {
       const c = 1 - fuel[k]!;
       const s = scorch[k]!;
       const g = 0.9 + 0.2 * grain[k]!;
-      // Scorch is a brown stain; char goes to near black, with grain so it is not flat.
+      // Brown scorch darkens into black plates, then the cracks open and ash settles on top.
       const blackness = Math.min(1, c * 1.3) ** 0.7;
-      // Burnt right through, some of it goes to grey ash in soft patches rather than staying black.
-      const ashy = c > 0.9 ? ashTone[k]! * 0.4 * Math.min(1, (c - 0.9) * 10) : 0;
+      const ashy = c > 0.9 ? ashTone[k]! * Math.min(1, (c - 0.9) * 10) : 0;
+      const split = this.crack[k]! * clamp01((c - 0.55) * 4) * (1 - ashy);
+      const body = 1 - ashy - split;
       const o = k * 4;
-      sd[o] = ((96 - 84 * blackness) * (1 - ashy) + 64 * ashy) * g;
-      sd[o + 1] = ((58 - 49 * blackness) * (1 - ashy) + 62 * ashy) * g;
-      sd[o + 2] = ((26 - 18 * blackness) * (1 - ashy) + 60 * ashy) * g;
-      sd[o + 3] =
-        Math.min(
-          this.picture ? 0.55 : 0.32,
-          0.55 * s * (1 - c) + 0.44 * c ** 0.8 + 0.5 * c * (1 - c),
-        ) * 255;
+      sd[o] = ((96 - 92 * blackness) * body + 44 * split + 64 * ashy) * g;
+      sd[o + 1] = ((58 - 55 * blackness) * body + 42 * split + 62 * ashy) * g;
+      sd[o + 2] = ((26 - 24 * blackness) * body + 40 * split + 60 * ashy) * g;
+      sd[o + 3] = Math.min(0.96, 0.55 * s * (1 - c) + this.charAlpha[k]! * c ** 0.8) * 255;
       // Water: a dark film that shines where its surface faces the light, browner the dirtier it is.
       const w = wet[k]!;
       if (watery && w > 0.004) {

@@ -154,8 +154,8 @@ const HUE: Record<PowerKind, [number, number, number]> = {
 };
 /** At most this many bolts on the window at once (sparks make way first). */
 const MAX_BOLTS = 48;
-/** At most this many flames in the air (at full quality). */
-const MAX_FLAMES = 300;
+/** Leave room for the charged burst: its flames carry heat to the surface too. */
+const MAX_FLAMES = 600;
 /** Past this many elements alight, a strike only scorches. */
 const MAX_BURNING = 12;
 /** How many elements may redraw their ice in one frame. */
@@ -206,6 +206,24 @@ const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 function radiusOf(el: HTMLElement) {
   const r = parseFloat(getComputedStyle(el).borderTopLeftRadius);
   return Number.isFinite(r) ? r : 10;
+}
+
+/** Measure the words and icons only when making a new grid, including after a resize. */
+function scorchFor(el: HTMLElement, box: DOMRect, picture: boolean, radius: number) {
+  const s = new Scorch(box.width, box.height, picture, radius);
+  if (picture) return s;
+  const protect = (r: DOMRect) => {
+    if (r.width && r.height)
+      s.keepClear(r.left - box.left, r.top - box.top, r.right - box.left, r.bottom - box.top);
+  };
+  const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  while (text.nextNode()) {
+    range.selectNodeContents(text.currentNode);
+    for (const rect of range.getClientRects()) protect(rect);
+  }
+  for (const icon of el.querySelectorAll("svg")) protect(icon.getBoundingClientRect());
+  return s;
 }
 
 export class PowerEngine {
@@ -473,7 +491,7 @@ export class PowerEngine {
         Math.abs(b.shape.offsetWidth - b.s.width) > CELL * 2 ||
         Math.abs(b.shape.offsetHeight - b.s.height) > CELL * 2
       )
-        b.s = new Scorch(b.box.width, b.box.height, b.shape !== el);
+        b.s = scorchFor(el, b.box, b.shape !== el, b.radius);
     }
   }
 
@@ -482,12 +500,13 @@ export class PowerEngine {
     if (!b) {
       const shape = el.querySelector<HTMLElement>("[data-burn-shape],picture,img") ?? el;
       if (shape !== el) box = shape.getBoundingClientRect();
+      const radius = radiusOf(shape);
       b = {
         el,
         shape,
         box,
-        radius: radiusOf(shape),
-        s: new Scorch(box.width, box.height, shape !== el),
+        radius,
+        s: scorchFor(el, box, shape !== el, radius),
         filter: el.style.filter,
         shown: el.style.filter,
       };
@@ -2134,7 +2153,6 @@ export class PowerEngine {
             b.y * (dpr / 2),
           );
           soft.drawImage(this.flames[shade]!, -s, -s, s * 2, s * 2);
-          soft.setTransform(dpr / 2, 0, 0, dpr / 2, 0, 0);
           break;
         }
         case Kind.Spark:
@@ -2207,6 +2225,8 @@ export class PowerEngine {
         }
       }
     }
+    // Only flames draw on the soft layer here, and each sets its own transform.
+    if (this.flameCount) soft.setTransform(dpr / 2, 0, 0, dpr / 2, 0, 0);
     // Lightning's glow where the cursor holds it.
     if (this.power === "lightning" && this.pointer.x > -1e4 && !this.paused) {
       const p = this.pointer;
