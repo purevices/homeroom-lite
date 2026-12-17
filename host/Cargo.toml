@@ -1,6 +1,6 @@
 [package]
 name = "homeroom-lite"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "Homeroom Lite: joins each Teams class on time"
 publish = false

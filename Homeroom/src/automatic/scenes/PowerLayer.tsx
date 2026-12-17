@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { PowerEngine } from "./PowerEngine";
+import { powerSound } from "../audio/sounds";
 import { warmIce } from "./burn";
 import { setAltFire, setIgniter, useAwake, usePower } from "./powers";
 import type { ThemeId } from "../themes";
@@ -104,12 +105,16 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       frame = requestAnimationFrame(tick);
     };
     wake.current = start;
+    const cancel = () => {
+      e.cancelPress();
+      powerSound.cancel();
+    };
     // Alt held: clicks go through to the app, and the power rests.
     const pass = (on: boolean) => {
       if (e.paused === on) return;
       e.paused = on;
       if (on) {
-        e.pointer.down = false;
+        cancel();
         sheet.dataset["pass"] = "";
       } else delete sheet.dataset["pass"];
       start();
@@ -126,7 +131,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       pass(false);
     };
     const onBlur = () => {
-      e.pointer.down = false;
+      cancel();
       pass(false);
     };
     setIgniter((x, y, reach, dose) => {
@@ -157,7 +162,8 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       if (e.power) start();
     };
     const onDown = (ev: PointerEvent) => {
-      if (ev.button !== 0 || e.paused) return;
+      if (ev.button !== 0 || e.paused || !e.power) return;
+      powerSound.press(e.power, ev.clientX);
       const c = e.pointer;
       c.down = true;
       c.x = ev.clientX;
@@ -168,10 +174,15 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
     };
     const onUp = () => {
       e.pointer.down = false;
+      powerSound.release();
+    };
+    const onCancel = () => {
+      // Browsers also release capture after a normal pointerup. Keep that burst.
+      if (e.pointer.down) cancel();
     };
     // Out of the window: the power is not held, and its cursor is not drawn at the edge.
     const onLeave = () => {
-      e.pointer.down = false;
+      onCancel();
       e.pointer.x = e.pointer.y = -1e5;
       start();
     };
@@ -181,13 +192,14 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") start();
+      else onBlur();
     };
     fit();
     window.addEventListener("resize", onResize);
     window.addEventListener("pointermove", onMove, { passive: true });
     sheet.addEventListener("pointerdown", onDown);
-    sheet.addEventListener("pointercancel", onUp);
-    sheet.addEventListener("lostpointercapture", onUp);
+    sheet.addEventListener("pointercancel", onCancel);
+    sheet.addEventListener("lostpointercapture", onCancel);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("blur", onBlur);
     window.addEventListener("keydown", onKeyDown);
@@ -199,13 +211,14 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       setIgniter(null);
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
+      cancel();
       e.clear();
       engine.current = null;
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onMove);
       sheet.removeEventListener("pointerdown", onDown);
-      sheet.removeEventListener("pointercancel", onUp);
-      sheet.removeEventListener("lostpointercapture", onUp);
+      sheet.removeEventListener("pointercancel", onCancel);
+      sheet.removeEventListener("lostpointercapture", onCancel);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("keydown", onKeyDown);
@@ -218,8 +231,9 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
   useEffect(() => {
     const e = engine.current;
     if (!e) return;
+    if (e.power !== power) powerSound.choose(power);
     e.power = power;
-    e.pointer.down = false;
+    e.cancelPress();
     if (!power) {
       e.paused = false;
       if (sheetRef.current) delete sheetRef.current.dataset["pass"];

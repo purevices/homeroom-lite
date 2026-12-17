@@ -59,6 +59,8 @@ There are ten animated themes: Rain, Fire, Snow, Aurora, Fireflies, Sakura, Ocea
 
 With a power on: **right-click** for its special shot, **G** to awaken it, **H** to see every control, and **Esc** to turn it off.
 
+Each power has its own sound. Hold to hear it build, then release when the ring fills. Use the speaker in the top bar to mute everything. In **Settings → Sound**, adjust **Interface** and **Powers** separately or click **Preview sounds** to hear each power in turn.
+
 ## Help
 
 **It didn't join my class.** Check that your PC was on and unlocked, that the class has a link on the **Teams** page, and that **Auto-join** is on. It can still join up to 15 minutes after class starts.
@@ -110,7 +112,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build-homeroom-rust.ps1
 This makes `dist\Homeroom Lite\Homeroom.exe` and runs its self-test. To make the installer, put WiX 3.14 in `dist\homeroom-build\wix3141` and run:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\build-homeroom-msi.ps1 -Version 1.0.0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build-homeroom-msi.ps1 -Version 1.1.0
 ```
 
 Add `-IncludeMeetingLinks` to include your `meeting-links.local.json`. Anyone with that installer can read those links.
@@ -123,6 +125,10 @@ The app that runs in the tray is Rust (`host/src/`). The dashboard is React and 
 
 <div align="center">
 
-Made for Grade 9 Orosa by [purevices](https://github.com/purevices)
+## Contributors
+
+[purevices](https://github.com/purevices) created Homeroom for Grade 9 Orosa.
+
+[OpenAI Codex](https://openai.com/codex/) contributed sound design, implementation and tests.
 
 </div>

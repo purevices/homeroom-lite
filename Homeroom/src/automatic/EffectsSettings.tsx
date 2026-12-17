@@ -3,6 +3,7 @@ import { Segmented } from "../components/hr/Segmented";
 import { Slider } from "../components/hr/Slider";
 import { RotateCcw } from "lucide-react";
 import { THEMES, type ThemeId } from "./themes";
+import { uiSound } from "./audio/sounds";
 import {
   DEFAULT_EFFECTS,
   resetEffects,
@@ -23,7 +24,10 @@ const OFTEN_OPTIONS: { value: Often; label: string }[] = [
 export function EffectsSettings({ theme }: { theme: ThemeId }) {
   const fx = useEffects(theme);
   const name = THEMES.find((t) => t.id === theme)?.name ?? "Theme";
-  const set = (change: Partial<typeof fx>) => setEffects(theme, change);
+  const set = (change: Partial<typeof fx>) => {
+    if (!("often" in change)) uiSound("step");
+    setEffects(theme, change);
+  };
   const isDefault = (Object.keys(DEFAULT_EFFECTS) as (keyof typeof fx)[]).every(
     (k) => fx[k] === DEFAULT_EFFECTS[k],
   );

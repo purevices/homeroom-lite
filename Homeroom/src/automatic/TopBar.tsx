@@ -1,4 +1,5 @@
-import { ArrowDownToLine, Loader2, Minus, Video, X } from "lucide-react";
+import { ArrowDownToLine, Loader2, Minus, Video, Volume2, VolumeX, X } from "lucide-react";
+import { muteSounds, useSoundLevels } from "./audio/sounds";
 import { sendDesktopRequest, type DesktopState } from "../components/classbell/desktop";
 import { Badge } from "../components/hr/Badge";
 import { Logo } from "./Logo";
@@ -24,6 +25,8 @@ export function TopBar({ desktop, page, onNavigate, isSideOpen, onToggleSide }: 
   useUpdateChecks();
   const update = useUpdate();
   const updating = desktop?.updating ?? false;
+  const { enabled } = useSoundLevels();
+  const soundLabel = enabled ? "Mute sound effects" : "Unmute sound effects";
 
   return (
     <header className={styles.bar}>
@@ -84,6 +87,16 @@ export function TopBar({ desktop, page, onNavigate, isSideOpen, onToggleSide }: 
               {missing}
             </Badge>
           )}
+        </button>
+        <button
+          type="button"
+          className={styles.icon}
+          aria-label={soundLabel}
+          title={soundLabel}
+          data-own-sound=""
+          onClick={() => muteSounds(enabled)}
+        >
+          {enabled ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
         </button>
         <button
           type="button"

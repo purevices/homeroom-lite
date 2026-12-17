@@ -5,6 +5,8 @@ import { Switch } from "../components/hr/Switch";
 import type { ThemeId } from "./themes";
 import { ThemePicker } from "./ThemePicker";
 import { EffectsSettings } from "./EffectsSettings";
+import { SoundSettings } from "./SoundSettings";
+import { uiSound } from "./audio/sounds";
 import { PowerKeys } from "./PowerKeys";
 import { checkForUpdate, installUpdate, useUpdate, VERSION } from "./update";
 import styles from "./Pages.module.css";
@@ -35,14 +37,20 @@ export function SettingsPage({ desktop, theme, onTheme }: Props) {
                 helper="Open Teams by itself at class time."
                 isChecked={desktop?.autoJoin ?? false}
                 isDisabled={disabled}
-                onChange={(enabled) => sendDesktopRequest({ action: "setAutoJoin", enabled })}
+                onChange={(enabled) => {
+                  uiSound(enabled ? "on" : "off");
+                  sendDesktopRequest({ action: "setAutoJoin", enabled });
+                }}
               />
               <Switch
                 label={desktop?.platform === "macos" ? "Start at login" : "Start with Windows"}
                 helper="Run quietly in the tray after you sign in."
                 isChecked={desktop?.startup ?? false}
                 isDisabled={disabled}
-                onChange={(enabled) => sendDesktopRequest({ action: "setStartup", enabled })}
+                onChange={(enabled) => {
+                  uiSound(enabled ? "on" : "off");
+                  sendDesktopRequest({ action: "setStartup", enabled });
+                }}
               />
             </div>
             {error && (
@@ -51,6 +59,7 @@ export function SettingsPage({ desktop, theme, onTheme }: Props) {
               </p>
             )}
           </Card>
+          <SoundSettings />
           <Card title="Powers" helper="Right-click anywhere for the wheel, or press 1 to 7.">
             <PowerKeys />
           </Card>

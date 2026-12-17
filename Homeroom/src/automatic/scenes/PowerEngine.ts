@@ -1,4 +1,5 @@
 import { blackbody, glow } from "./particles";
+import { powerSound } from "../audio/sounds";
 import { CELL, Scorch } from "./burn";
 import { drawBolts, strike, type Bolt } from "./bolt";
 import {
@@ -320,9 +321,16 @@ export class PowerEngine {
   private warm = glow([255, 206, 150], 64, 0.3);
   private mote = glow([255, 242, 220], 16, 0.3);
 
+  /** Interrupted input must not count as letting go of a fully charged press. */
+  cancelPress() {
+    this.pointer.down = this.wasDown = false;
+    this.heldT = 0;
+  }
+
   /** Wakes the power (a short charge-up at the cursor, flash frames, a shockwave) or calms it. */
   setAwake(on: boolean) {
     if (!on || !this.power) {
+      if (this.power && (this.awake || this.rise >= 0)) powerSound.calm();
       this.awake = false;
       this.rise = -1;
       setRisen(false);
@@ -330,7 +338,10 @@ export class PowerEngine {
     }
     if (this.awake || this.rise >= 0) return;
     if (this.calm) this.wake();
-    else this.rise = 0;
+    else {
+      this.rise = 0;
+      powerSound.rise(this.pointer.x);
+    }
   }
 
   private wake() {
@@ -339,6 +350,7 @@ export class PowerEngine {
     this.awake = true;
     this.woke = 0;
     setRisen(true);
+    if (this.power && !this.paused) powerSound.awake(this.power, c.x);
     if (c.x <= -1e4 || !this.power) return;
     // The blast as it wakes: everything in the scene is thrown back from the cursor.
     touchScene(this.touch("wind", c.x, c.y, 420, 2, 0, 0), 1 / 30);
@@ -587,7 +599,12 @@ export class PowerEngine {
     // Let go at full charge: the power bursts where the cursor is.
     if (!pressing && this.wasDown && this.heldT >= CHARGE && !this.paused && this.power && here)
       this.burst(this.power, c.x, c.y);
+    const wasCharged = this.heldT >= CHARGE;
     this.heldT = pressing ? this.heldT + dt : 0;
+    if (pressing && this.power) {
+      powerSound.charge(this.power, c.x, this.charged(), this.awake);
+      if (!wasCharged && this.heldT >= CHARGE) powerSound.ready(c.x);
+    }
     // Held, it starts weak and grows as it charges.
     this.might =
       affinity(this.power, this.theme) *
@@ -596,7 +613,10 @@ export class PowerEngine {
     for (const l of this.landing) {
       l.t -= dt;
       if (l.t > 0) continue;
-      if (l.first) this.flashOnce(Math.min(1.6, 0.8 + 0.3 * this.might));
+      if (l.first) {
+        this.flashOnce(Math.min(1.6, 0.8 + 0.3 * this.might));
+        if (!this.paused) powerSound.strike(l.x);
+      }
       this.impact(l.x, l.y, l.hit);
     }
     this.landing = this.landing.filter((l) => l.t > 0);
@@ -754,7 +774,11 @@ export class PowerEngine {
           b.vx += (nx * 900 + ax * 700) * k * dt * light;
           b.vy += (ny * 900 + ay * 700) * k * dt * light;
           // A flame in a strong wind is blown out.
-          if (b.kind === Kind.Flame) b.age += dt * 3.5 * k;
+          if (b.kind === Kind.Flame) {
+            b.age += dt * 3.5 * k;
+            // Remove it this frame. A negative (1 - age / life) has no fractional-power shade.
+            if (b.age >= b.life) return false;
+          }
         }
       }
       if (pulling && b.kind !== Kind.Bead) {
@@ -1434,6 +1458,7 @@ export class PowerEngine {
   private burst(power: PowerKind, x: number, y: number) {
     if (power === "lightning") {
       // Every strike at once, a shower of them.
+      powerSound.impact(power, x, true);
       const taken = new Set<HTMLElement>();
       for (let i = 0; i < 5; i++) this.strike(taken, i === 0);
       this.crackle(x, y, 6);
@@ -1469,6 +1494,7 @@ export class PowerEngine {
       this.blast(p, x, y, 1.3, m);
       return;
     }
+    powerSound.launch(x);
     if (this.shots.length >= MAX_SHOTS) this.shots.shift();
     const [dx, dy] = this.aim([0, -1]);
     const speed = SHOT_SPEED * (0.85 + 0.15 * Math.sqrt(m));
@@ -1638,6 +1664,7 @@ export class PowerEngine {
   ) {
     const far = Math.sqrt(m);
     const reach = 120 * size * far;
+    if (power === this.power && !this.paused) powerSound.impact(power, x, size === 1);
     this.ring(x, y, reach * 1.1, 0.45, HUE[power], 3);
     const near = [...this.within(x, y, reach)].filter(({ el }) => !this.gone.has(el));
     if (hit && !near.some((n) => n.el === hit.el)) near.push({ ...hit, k: 1 });
@@ -3461,6 +3488,7 @@ export class PowerEngine {
           }
           this.open = 0.22;
           this.slam(hx, hy, 18);
+          if (!this.paused) powerSound.impact("void", hx, true);
           this.emit({ kind: Kind.Burst, x: hx, y: hy, vx: 0, vy: 0, life: 0.9, size: 420 });
           for (let i = 0; i < 700; i++) {
             const a = rand(0, TAU);

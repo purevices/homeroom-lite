@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChevronLeft, ChevronRight, Hash } from "lucide-react";
 import { classesOn, qatarClock, type ClassItem } from "../components/classbell/data";
@@ -8,6 +8,7 @@ import { Button } from "../components/hr/Button";
 import { DAY_NAMES, liveSlot, nextSlot, slotFor, weekday } from "./schedule";
 import { PAGES, useJoin, useMedia, type Page, type Selection } from "./status";
 import { useTheme } from "./themes";
+import { attachSounds } from "./audio/sounds";
 import { useSceneTriggers } from "./scenes/triggers";
 import { Ambient } from "./scenes/Ambient";
 import { PowerLayer } from "./scenes/PowerLayer";
@@ -67,6 +68,8 @@ export function App({ initialPage = "home" }: { initialPage?: Page } = {}) {
   const mode = picked ? "picked" : live ? "live" : "next";
   const current = PAGES.find((p) => p.id === page);
   useSceneTriggers(live?.item.id ?? null, desktop?.status ?? null, theme);
+  // Arm sound before the wheel registers its window-level pointerdown handler.
+  useLayoutEffect(attachSounds, []);
 
   // Tell the host the first frame is painted, so it can show the window without a blank flash.
   useEffect(() => {

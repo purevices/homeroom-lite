@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check } from "lucide-react";
 import { THEMES, type ThemeId } from "./themes";
 import { sceneStill } from "./scenes/renderer";
+import { uiSound } from "./audio/sounds";
 import styles from "./ThemePicker.module.css";
 
 type Props = { theme: ThemeId; onTheme: (theme: ThemeId) => void };
@@ -46,6 +47,10 @@ function Art({
 export function ThemePicker({ theme, onTheme }: Props) {
   const current = THEMES.find((t) => t.id === theme) ?? THEMES[0];
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const pick = (id: ThemeId) => {
+    if (id !== theme) uiSound("theme");
+    onTheme(id);
+  };
 
   const onKey = (event: KeyboardEvent, index: number) => {
     const step =
@@ -57,7 +62,7 @@ export function ThemePicker({ theme, onTheme }: Props) {
     if (!step) return;
     event.preventDefault();
     const next = (index + step + THEMES.length) % THEMES.length;
-    onTheme(THEMES[next]!.id);
+    pick(THEMES[next]!.id);
     buttons.current[next]?.focus();
   };
 
@@ -82,10 +87,11 @@ export function ThemePicker({ theme, onTheme }: Props) {
               }}
               type="button"
               role="radio"
+              data-own-sound=""
               aria-checked={selected}
               tabIndex={selected ? 0 : -1}
               className={styles.option}
-              onClick={() => onTheme(option.id)}
+              onClick={() => pick(option.id)}
               onKeyDown={(event) => onKey(event, index)}
             >
               <span className={styles.thumb}>

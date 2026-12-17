@@ -2,6 +2,7 @@ import { Play, Settings, Video } from "lucide-react";
 import { sendDesktopRequest, type DesktopState } from "../components/classbell/desktop";
 import { Button } from "../components/hr/Button";
 import { Switch } from "../components/hr/Switch";
+import { uiSound } from "./audio/sounds";
 import { Equalizer } from "./Equalizer";
 import { Logo } from "./Logo";
 import { fromNow, type Slot } from "./schedule";
@@ -45,7 +46,10 @@ export function SidePanel({ id, now, live, next, desktop, joining, onJoin, onNav
           helper={autoJoin ? "Opens each class on time" : "Paused. Nothing opens by itself."}
           isChecked={autoJoin}
           isDisabled={!desktop?.settingsAvailable}
-          onChange={(enabled) => sendDesktopRequest({ action: "setAutoJoin", enabled })}
+          onChange={(enabled) => {
+            uiSound(enabled ? "on" : "off");
+            sendDesktopRequest({ action: "setAutoJoin", enabled });
+          }}
         />
       </div>
 

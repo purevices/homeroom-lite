@@ -10,6 +10,7 @@ import {
 import { Droplets, Flame, History, MousePointer2, Orbit, Snowflake, Wind, Zap } from "lucide-react";
 import { Button } from "../components/hr/Button";
 import { PowerKeys } from "./PowerKeys";
+import { uiSound } from "./audio/sounds";
 import {
   affinity,
   altFire,
@@ -104,6 +105,12 @@ export function Powers({ theme }: { theme: ThemeId }) {
   const badgeSize = useRef({ w: 0, h: 0 });
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [focus, setFocus] = useState<number>(0);
+  const highlighted = useRef<number | null>(null);
+  useEffect(() => {
+    if (at && highlighted.current !== null && focus !== highlighted.current)
+      uiSound("step", 0.87 + focus * 0.045);
+    highlighted.current = at ? focus : null;
+  }, [at, focus]);
   const wheel = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const opener = useRef<Element | null>(null);
@@ -143,6 +150,9 @@ export function Powers({ theme }: { theme: ThemeId }) {
 
   useEffect(() => {
     const openAt = (x: number, y: number) => {
+      uiSound("open");
+      highlighted.current = CHOICES.findIndex((choice) => choice.power === live.current.power);
+      setFocus(highlighted.current);
       opener.current = document.activeElement;
       setAt({ x, y });
     };
@@ -168,7 +178,8 @@ export function Powers({ theme }: { theme: ThemeId }) {
       if (e.button === 2 && !on && !open && wantsOwnMenu(e.target)) return;
       // Inside the wheel, a right press does nothing new.
       if (open && e.target instanceof Element && e.target.closest("[role='menu']")) return;
-      if (e.button === 1) e.preventDefault();
+      // Keep the browser from moving keyboard focus back to the tile under the wheel.
+      e.preventDefault();
       if (press.current) window.clearTimeout(press.current.timer);
       const p: Press = {
         x: e.clientX,
@@ -269,6 +280,7 @@ export function Powers({ theme }: { theme: ThemeId }) {
       if (open) return;
       if (key === "h" && on) {
         e.preventDefault();
+        uiSound(shown ? "off" : "open");
         if (shown) dismiss.current();
         else setHelpOpen(true);
         return;
@@ -357,6 +369,7 @@ export function Powers({ theme }: { theme: ThemeId }) {
   }, [at]);
 
   const close = () => {
+    uiSound("off");
     setAt(null);
     if (opener.current instanceof HTMLElement) opener.current.focus();
   };
