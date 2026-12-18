@@ -3,10 +3,10 @@ import type { Combo } from "../audio/recipes";
 import { powerSound, type FireScene } from "../audio/sounds";
 import { CELL, Scorch } from "./burn";
 import { drawBolts, strike, type Bolt } from "./bolt";
+import { GONE, SurfaceMap } from "./surfaces";
 import {
   affinity,
   windThreshold,
-  POWER_UI,
   setRisen,
   touchScene,
   type PowerKind,
@@ -46,9 +46,6 @@ import type { ThemeId } from "../themes";
 // Aim: the directional powers (fire, water, ice, wind, lightning) point the way the cursor last moved
 // and keep pointing that way when it stops, so a sweep left keeps spraying left. A small mark by the
 // cursor shows which way.
-
-const SURFACES =
-  'button, input, textarea, a[href], [data-glass-host], [role="radio"], [role="switch"], [role="slider"]';
 
 /** What the layer draws. */
 export const Kind = {
@@ -278,8 +275,6 @@ const BANG = 1.9;
 const FALL = 0.55;
 /** The styles an act takes over on an element (and gives back). */
 const TAKEN = ["translate", "scale", "rotate", "opacity", "visibility", "transition"] as const;
-/** Marks what the void swallowed, so nothing inside it is picked up either. */
-const GONE = "data-power-gone";
 const rgb = ([r, g, b]: [number, number, number], a = 1) => `rgba(${r},${g},${b},${a})`;
 const BEADS = 140;
 const SHADES = 24;
@@ -304,12 +299,6 @@ function pinAt(x: number, y: number) {
   const l = pinKnot(i, j) * (1 - fy) + pinKnot(i, j + 1) * fy;
   const r = pinKnot(i + 1, j) * (1 - fy) + pinKnot(i + 1, j + 1) * fy;
   return { pin: l + (r - l) * u * u * (3 - 2 * u), slope: ((r - l) * 6 * u * (1 - u)) / 24 };
-}
-
-/** An element's corner radius in px (0 for a square one; 10 if it cannot be read). */
-function radiusOf(el: HTMLElement) {
-  const r = parseFloat(getComputedStyle(el).borderTopLeftRadius);
-  return Number.isFinite(r) ? r : 10;
 }
 
 /** Measure the words and icons only when making a new grid, including after a resize. */
@@ -376,7 +365,7 @@ export class PowerEngine {
   /** Per mark, how alight and how cracked it was last frame: for the sound of fire going out. */
   private heard = new WeakMap<object, [number, number]>();
   boxes: (Hit & { radius: number })[] = [];
-  private scanned = -1e9;
+  private measured?: Map<HTMLElement, DOMRect>;
   /** Elements by 80 px square, to find the one under a point quickly. */
   private buckets = new Map<number, number[]>();
   private beads = new Map<Bit, Contact>();
@@ -608,7 +597,7 @@ export class PowerEngine {
       this.lights = this.lights.filter((l) => (l.t += dt) < l.life && !this.calm);
   }
 
-  constructor() {
+  constructor(private surfaces = new SurfaceMap()) {
     this.motion?.addEventListener("change", this.onMotion);
   }
 
@@ -944,21 +933,17 @@ export class PowerEngine {
     this.heading = [Math.cos(a), Math.sin(a)];
   }
 
-  private scan(now: number, h: number, w: number) {
-    if (now - this.scanned < (this.power ? 400 : 2000)) return;
-    this.scanned = now;
+  private scan(w: number, h: number) {
+    const { targets } = this.surfaces.read(w, h);
+    if (this.measured === targets) return;
+    this.measured = targets;
     const found: typeof this.boxes = [];
-    const taken = new Set<Element>();
-    for (const el of document.querySelectorAll<HTMLElement>(SURFACES)) {
-      if (el.closest(`[${POWER_UI}], [${GONE}]`)) continue;
-      const box = el.getBoundingClientRect();
-      if (box.width < 8 || box.height < 8 || box.width > 520 || box.height > 260) continue;
-      if (box.bottom < 0 || box.top > h || box.right < 0 || box.left > w) continue;
-      // The outermost control takes it, not every layer inside it.
-      const outer = el.parentElement?.closest(SURFACES);
-      if (outer && taken.has(outer)) continue;
-      taken.add(el);
-      found.push({ el, box, radius: Math.min(radiusOf(el), box.width / 2, box.height / 2) });
+    for (const [el, box] of targets) {
+      found.push({
+        el,
+        box,
+        radius: Math.min(this.surfaces.radiusOf(el), box.width / 2, box.height / 2),
+      });
     }
     this.boxes = found;
     this.buckets.clear();
@@ -979,7 +964,7 @@ export class PowerEngine {
       }
       // Being moved by an act: keep where it was rather than measure it mid-flight.
       if (this.styled.has(el)) continue;
-      b.box = b.shape.getBoundingClientRect();
+      b.box = targets.get(b.shape) ?? b.shape.getBoundingClientRect();
       // Resized past recognition: start its marks over (its own size, so a shake or spin does not).
       if (
         Math.abs(b.shape.offsetWidth - b.s.width) > CELL * 2 ||
@@ -994,7 +979,7 @@ export class PowerEngine {
     if (!b) {
       const shape = el.querySelector<HTMLElement>("[data-burn-shape],picture,img") ?? el;
       if (shape !== el) box = shape.getBoundingClientRect();
-      const radius = Math.min(radiusOf(shape), box.width / 2, box.height / 2);
+      const radius = Math.min(this.surfaces.radiusOf(shape), box.width / 2, box.height / 2);
       b = {
         attached: 0,
         el,
@@ -1165,7 +1150,7 @@ export class PowerEngine {
       this.impact(l.x, l.y, l.hit, l.force, l.might, l.bolt);
     }
     this.landing = this.landing.filter((l) => l.t > 0);
-    if (this.power || this.burns.size) this.scan(now, h, w);
+    if (this.power || this.burns.size) this.scan(w, h);
     let alight = 0;
     for (const b of this.burns.values()) if (b.s.burning > 0) alight++;
     this.burningCount = alight;
@@ -3566,7 +3551,7 @@ export class PowerEngine {
   ignite(x: number, y: number, reach: number, dose: number) {
     const w = this.w || innerWidth;
     const h = this.h || innerHeight;
-    this.scan(performance.now(), h, w);
+    this.scan(w, h);
     let hit: Hit | null = this.under(x, y);
     if (!hit) {
       let best = 0;
@@ -5442,6 +5427,7 @@ export class PowerEngine {
       else el.style.removeProperty(k);
     }
     this.styled.delete(el);
+    this.surfaces.motion();
     this.gone.delete(el);
     this.lost.delete(el);
     el.removeAttribute(GONE);
@@ -5468,6 +5454,7 @@ export class PowerEngine {
     this.hitAt = { x, y };
     if (!this.lightOnce(32000, 0.4)) this.hitT = 1e3;
     const s = shake;
+    this.surfaces.motion();
     document.documentElement.animate(
       {
         translate: [
@@ -5814,6 +5801,7 @@ export class PowerEngine {
             // Its fall, toward where the hole is as it starts to go. The browser runs it: writing
             // every element's styles each frame stalled the window on a slow machine.
             this.take(s.el);
+            this.surfaces.motion();
             s.fall = s.el.animate(
               this.calm
                 ? [{ opacity: 1 }, { opacity: 0 }]

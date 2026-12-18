@@ -112,10 +112,11 @@ describe("fire residue", () => {
       expect(at(12, 32) / 255).toBeGreaterThan(0.8);
     };
     check();
-    engine["scan"](0, 940, 1240);
+    engine["scan"](1240, 940);
     expect(label).toHaveBeenCalledOnce();
     width = 200;
-    engine["scan"](2100, 940, 1240);
+    engine["surfaces"].invalidate();
+    engine["scan"](1240, 940);
     expect(burn.s.width).toBe(width);
     check();
     engine.clear();
@@ -266,11 +267,33 @@ function playground() {
   };
 }
 
+it("shares measurements, moves hit boxes on invalidation and keeps cached radii", () => {
+  const { e, center } = playground();
+  const measure = vi.spyOn(center, "getBoundingClientRect");
+  const style = vi.fn(() => ({ borderTopLeftRadius: "12px" }));
+  vi.stubGlobal("getComputedStyle", style);
+  const surfaces = e["surfaces"];
+  const ambient = surfaces.read(940, 660).ambient;
+  e["scan"](940, 660);
+  expect(e.boxes[0]?.box).toBe(ambient[0]);
+  expect(e["under"](260, 200)?.el).toBe(center);
+  e["scan"](940, 660);
+  expect(measure).toHaveBeenCalledOnce();
+  const box = ambient[0]!;
+  measure.mockReturnValue({ ...box, left: 20, right: 140 });
+  surfaces.invalidate();
+  e["scan"](940, 660);
+  expect(e["under"](260, 200)).toBeNull();
+  expect(e["under"](80, 200)?.el).toBe(center);
+  expect(style).toHaveBeenCalledTimes(3);
+  e.clear();
+});
+
 describe("water on glass", () => {
   function glass() {
     const play = playground();
     const { e, center } = play;
-    e["scan"](1000, 660, 940);
+    e["scan"](940, 660);
     const surface = e["burnOf"](center, center.getBoundingClientRect());
     return {
       ...play,

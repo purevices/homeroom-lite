@@ -1,6 +1,7 @@
 import { nextFrame, cancelFrame, interval, whenIdle } from "./frames";
 import { useEffect, useRef } from "react";
 import { PowerEngine } from "./PowerEngine";
+import { dashboardSurfaces } from "./surfaces";
 import { PowerGpu } from "./PowerGpu";
 import { PowerPaint } from "./PowerPaint";
 import { powerSound } from "../audio/sounds";
@@ -33,7 +34,8 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
     const soft = softRef.current?.getContext("2d");
     const art = cursorRef.current?.getContext("2d");
     if (!canvas || !sheet || !g || !soft || !art) return;
-    const e = new PowerEngine();
+    const stopObserving = dashboardSurfaces.observe();
+    const e = new PowerEngine(dashboardSurfaces);
     engine.current = e;
     // Got ready when a power is first picked: the shaders take a moment to build, in the background.
     let gpu: PowerGpu | null | undefined;
@@ -287,6 +289,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       window.clearTimeout(timer);
       cancel();
       e.clear();
+      stopObserving();
       gpu?.dispose();
       engine.current = null;
       window.removeEventListener("resize", onResize);

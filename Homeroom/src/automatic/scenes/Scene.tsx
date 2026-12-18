@@ -26,7 +26,7 @@ export function Scene({ theme, shadeRef }: Props) {
     if (!canvas) return;
     let renderer: SceneRenderer;
     try {
-      renderer = new SceneRenderer(canvas, theme, { keepPixels: true }); // the glass cover reads it
+      renderer = new SceneRenderer(canvas, theme);
     } catch (error) {
       console.error(`Scene ${theme}:`, error);
       canvas.hidden = true;
@@ -49,9 +49,11 @@ export function Scene({ theme, shadeRef }: Props) {
       if (!ready) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const box = canvas.getBoundingClientRect();
-      canvas.width = Math.max(1, Math.round(box.width * dpr));
-      canvas.height = Math.max(1, Math.round(box.height * dpr));
+      const width = Math.max(1, Math.round(box.width * dpr));
+      const height = Math.max(1, Math.round(box.height * dpr));
       const text = shadeRef?.current?.getBoundingClientRect();
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
       renderer.shade = text
         ? {
             x: (text.left - box.left) * dpr,

@@ -20,9 +20,12 @@ export class Bank {
   load() {
     this.loading ??= (async () => {
       const { default: data } = await import("./bank.mp3?inline");
-      const text = atob(data.slice(data.indexOf(",") + 1));
-      const bytes = new Uint8Array(text.length);
-      for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+      // desktop.html blocks data: fetches. Older WebViews lack the native decoder.
+      const base64 = data.slice(data.indexOf(",") + 1);
+      const bytes =
+        "fromBase64" in Uint8Array && typeof Uint8Array.fromBase64 === "function"
+          ? Uint8Array.fromBase64(base64)
+          : Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
       const decoder = new OfflineAudioContext(1, 1, 44100);
       this.use(await decoder.decodeAudioData(bytes.buffer));
     })().catch(() => {

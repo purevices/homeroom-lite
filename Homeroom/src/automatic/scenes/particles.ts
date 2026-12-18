@@ -127,6 +127,8 @@ export abstract class Sim<P = unknown> {
   protected items: P[] = [];
   protected born: P[] = [];
   protected clock = 0;
+  /** Wall time shared by all cursor checks in this step. */
+  protected stepTime = 0;
   /** Frame rate when no event is playing. Constant layers run slower to stay cheap. */
   idleFps = 60;
   /** A constant layer keeps drawing even with nothing spawned (a shimmer, a few fireflies). */
@@ -175,7 +177,7 @@ export abstract class Sim<P = unknown> {
    */
   protected near(x: number, y: number, reach: number) {
     const c = this.pointer;
-    if (performance.now() - c.seen > 350) return null;
+    if (this.stepTime - c.seen > 350) return null;
     const dx = x - c.x;
     const dy = y - c.y;
     const d = Math.hypot(dx, dy);
@@ -236,6 +238,7 @@ export abstract class Sim<P = unknown> {
   }
 
   step(dt: number, boost: number, w: number, h: number) {
+    this.stepTime = performance.now();
     this.w = w;
     this.h = h;
     // Speed runs the simulation's own clock faster or slower; the spawn rate stays per real second.
@@ -245,15 +248,14 @@ export abstract class Sim<P = unknown> {
     const count = room ? Math.floor(this.rate(boost) * this.amountK * dt + Math.random()) : 0;
     for (let i = 0; i < count; i++) this.items.push(this.spawn(w, h, boost));
     const drift = (this.tune.wind / 100) * WIND_PX * motion;
-    this.items = this.items
-      .filter((p) => {
-        const keep = this.update(p, motion, w, h, boost) && this.stir(p, motion);
-        const moving = p as { x?: unknown };
-        if (drift && typeof moving.x === "number" && this.windCarries(p)) moving.x += drift;
-        return keep;
-      })
-      .concat(this.born);
-    this.born = [];
+    compact(this.items, (p) => {
+      const keep = this.update(p, motion, w, h, boost) && this.stir(p, motion);
+      const moving = p as { x?: unknown };
+      if (drift && typeof moving.x === "number" && this.windCarries(p)) moving.x += drift;
+      return keep;
+    });
+    for (const child of this.born) this.items.push(child);
+    this.born.length = 0;
   }
 
   draw(g: CanvasRenderingContext2D, _w: number, _h: number, boost: number) {
@@ -280,7 +282,7 @@ export abstract class Sim<P = unknown> {
   protected layerPointer(top: number) {
     const c = this.pointer;
     const felt =
-      clamp(1 - (performance.now() - c.seen) / 700) * clamp(0.4 + Math.hypot(c.vx, c.vy) / 800);
+      clamp(1 - (this.stepTime - c.seen) / 700) * clamp(0.4 + Math.hypot(c.vx, c.vy) / 800);
     return [c.x, c.y - top, felt] as const;
   }
 
@@ -656,7 +658,7 @@ class RainSim extends Sim<Drop> {
       if (list) list.push(p);
       else grid.set(k, [p]);
     }
-    this.items = this.items.filter((p) => !p.gone);
+    compact(this.items, (p) => !p.gone);
   }
 
   override step(dt: number, boost: number, w: number, h: number) {
@@ -872,15 +874,16 @@ class Drifts {
     }
   }
 
-  step(motion: number, pointer: Pointer) {
+  step(motion: number, pointer: Pointer, now: number) {
     const l = this.look;
+    const brushing = now - pointer.seen <= 350;
     for (const c of this.caps.values()) {
       this.settle(c, motion, l.melt, l.slope);
-      this.brush(c, motion, pointer, false);
+      if (brushing) this.brush(c, motion, pointer, false);
     }
     if (this.ground) {
       this.settle(this.ground, motion, l.groundMelt, l.groundSlope);
-      this.brush(this.ground, motion, pointer, true);
+      if (brushing) this.brush(this.ground, motion, pointer, true);
     }
   }
 
@@ -925,7 +928,6 @@ class Drifts {
 
   /** The cursor brushes through a pile: it breaks off in pieces (thrown up off the ground). */
   private brush(c: Cap, motion: number, p: Pointer, throwUp: boolean) {
-    if (performance.now() - p.seen > 350) return;
     const hs = c.heights;
     const first = Math.max(0, Math.floor((p.x - 22 - c.left) / COLUMN));
     const last = Math.min(hs.length - 1, Math.ceil((p.x + 22 - c.left) / COLUMN));
@@ -1120,7 +1122,7 @@ class SnowSim extends Sim<Flake> {
     this.drifts.sync(this.surfaces, w, h);
     super.step(dt, boost, w, h);
     const motion = (dt * this.tune.speed) / 100;
-    this.drifts.step(motion, this.pointer);
+    this.drifts.step(motion, this.pointer, this.stepTime);
     // Wind lifts loose snow off the tops in little flurries.
     const windPx = (this.tune.wind / 100) * WIND_PX;
     const strip = Math.max(0, Math.abs(windPx) - 40) / 100;
@@ -1869,7 +1871,7 @@ class FirefliesSim extends Sim<Fly> {
   protected override stir(p: Fly, dt: number) {
     p.startle = Math.max(0, p.startle - dt * 0.8);
     const c = this.pointer;
-    const since = performance.now() - c.seen;
+    const since = this.stepTime - c.seen;
     const speed = Math.hypot(c.vx, c.vy);
     const d = Math.hypot(p.x - c.x, p.y - c.y);
     if (since < 350 && speed > 420 && d < 120) {
@@ -2364,7 +2366,7 @@ class OceanSim extends Sim<Bubble> {
       if (list) list.push(p);
       else grid.set(key, [p]);
     }
-    this.items = this.items.filter((p) => !p.gone);
+    compact(this.items, (p) => !p.gone);
   }
 
   override step(dt: number, boost: number, w: number, h: number) {
@@ -2839,7 +2841,7 @@ class NightSkySim extends Sim<Meteor> {
     }
     // The cursor lights the stars near it.
     const c = this.pointer;
-    const fresh = performance.now() - c.seen < 1200;
+    const fresh = this.stepTime - c.seen < 1200;
     for (const s of this.stars) {
       const d = Math.hypot(s.x - c.x, s.y - c.y);
       const target = fresh ? smooth(150, 40, d) : 0;
@@ -3149,7 +3151,7 @@ class DesertSim extends Sim<Grain> {
         this.loose(x, c.top - c.heights[i]!, this.dir * wind * rand(0.2, 0.5), -rand(70, 170));
     }
     super.step(dt, boost, w, h);
-    this.drifts.step(motion, this.pointer);
+    this.drifts.step(motion, this.pointer, this.stepTime);
     // Dust clouds in a storm.
     if (boost > 0.15 && Math.random() < dt * 1.4 * boost && this.puffs.length < 24) {
       this.puffs.push({
@@ -3322,7 +3324,7 @@ class AuroraSim extends Sim<never> {
     const step = w / columns;
     // The curtain gathers and brightens under a moving cursor, then lets go over a second or so.
     const c = this.pointer;
-    const stirred = clamp(1 - (performance.now() - c.seen) / 1500) * smooth(320, 0, c.y);
+    const stirred = clamp(1 - (this.stepTime - c.seen) / 1500) * smooth(320, 0, c.y);
     g.globalCompositeOperation = "lighter";
     for (let i = 0; i <= columns; i++) {
       const flicker = 0.5 + 0.5 * Math.sin(t * 0.5 + i * 0.35 + Math.sin(t * 0.13 + i * 0.15) * 2);
