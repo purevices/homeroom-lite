@@ -32,10 +32,28 @@ const sources = {
   keys: "680/680832_8154780",
   toggle: "361/361371_5984825",
   pencil: "426/426261_4653215",
+  // Fire, added 18 December 2026
+  night: "681/681366_5752443",
+  gas: "181/181577_1857065",
+  gas2: "181/181578_1857065",
+  strike: "181/181580_1857065",
+  whoosh: "260/260555_3968707",
+  flare: "530/530355_10106687",
+  combust: "412/412558_6031117",
+  rumble: "794/794817_5487341",
+  dying: "508/508845_1934171",
+  wick: "662/662891_14083205",
+  torch: "453/453408_612689",
+  burning: "528/528662_6205775",
+  steam: "870/870180_15636277",
+  oven: "727/727387_14889307",
 };
 
 function load(name) {
-  const file = path.join(raw, path.basename(sources[name]) + "-hq.ogg");
+  // A lossless original, when one was downloaded by hand, beats the lossy preview.
+  const base = path.join(raw, path.basename(sources[name]));
+  const original = [".wav", ".flac"].map((x) => base + x).find(existsSync);
+  const file = original ?? base + "-hq.ogg";
   if (!existsSync(file))
     execFileSync("curl", [
       ...["-sSfL", "--max-time", "110", "-o", file],
@@ -56,6 +74,20 @@ function highpass(x, hz) {
   const a = Math.sin(w) / Math.SQRT2;
   const c = Math.cos(w);
   const [b0, b1, a1, a2] = [(1 + c) / 2, -(1 + c), -2 * c, 1 - a].map((v) => v / (1 + a));
+  let [x1, x2, y1, y2] = [0, 0, 0, 0];
+  return x.map((v) => {
+    const y = b0 * (v + x2) + b1 * x1 - a1 * y1 - a2 * y2;
+    [x2, x1, y2, y1] = [x1, v, y1, y];
+    return y;
+  });
+}
+
+/** Second-order low-pass: keeps a roar from doubling the crackle above it. */
+function lowpass(x, hz) {
+  const w = (2 * Math.PI * hz) / RATE;
+  const a = Math.sin(w) / Math.SQRT2;
+  const c = Math.cos(w);
+  const [b0, b1, a1, a2] = [(1 - c) / 2, 1 - c, -2 * c, 1 - a].map((v) => v / (1 + a));
   let [x1, x2, y1, y2] = [0, 0, 0, 0];
   return x.map((v) => {
     const y = b0 * (v + x2) + b1 * x1 - a1 * y1 - a2 * y2;
@@ -114,9 +146,9 @@ function swell(x, at, length, top = 0.3) {
 }
 
 /** A bed whose end is already blended into its start, so it can repeat without a seam. */
-function bed(x, at, length) {
+function bed(x, at, length, fade = 0.6) {
   const n = Math.round(length * RATE);
-  const over = Math.round(0.6 * RATE);
+  const over = Math.round(fade * RATE);
   const clip = x.slice(at * RATE, at * RATE + n + over);
   for (let i = 0; i < over; i++) {
     const a = (Math.PI / 2) * (i / over);
@@ -169,8 +201,37 @@ const takes = {
     0.095,
   ),
   snap: snaps(pine, [30, 150], [0.02, 0.2], 0.03, 20),
-  match: at(match, [0.68, 2.08, 3.97, 7.37, 8.78, 10.67], 0.62, 0.8),
-  flame: [swell(source("flame", 70), 0.2, 0.9, 0.2), swell(source("flame", 70), 1.6, 1.1, 0.25)],
+  match: [
+    ...at(match, [0.68, 2.08, 3.97, 7.37, 8.78, 10.67], 0.62, 0.8),
+    hit(source("strike", 130), 0.02, 0.62, 0.8),
+  ],
+  // A gas fire catching: the low whoomph.
+  ignite: [
+    hit(source("gas", 70), 1.72, 0.7, 0.75),
+    hit(source("gas2", 70), 1.72, 0.7, 0.75),
+    hit(source("combust", 70), 0.3, 0.8, 0.7),
+    hit(source("flare", 70), 0.01, 0.7, 0.6),
+  ],
+  // Fire thrown through the air, never sped up.
+  whoosh: [
+    hit(source("whoosh", 70), 0.02, 1.1, 0.75),
+    hit(source("flare", 90), 0.01, 0.7, 0.6),
+    swell(source("flame", 70), 0.2, 0.9, 0.2),
+  ],
+  // Gas burning up into a roar.
+  surge: [swell(source("gas2", 70), 5.4, 3.2, 0.6), swell(source("gas2", 70), 6.4, 2, 0.5)],
+  // Paper and card catching.
+  burn: [
+    ...at(source("burning", 150), [1.02, 27.1, 37.4, 59.2], 0.5, 0.7),
+    hit(source("combust", 150), 0.5, 0.6, 0.7),
+  ],
+  // Water on a burning fire: the burst, then what is left of it.
+  steam: [0.1, 1.3, 2.5].map((t) => swell(source("steam", 140), t, 1.1, 0.12)),
+  sizzle: [5.6, 7.1, 9.9, 11.2, 12.9].map((t) => swell(source("steam", 150), t, 0.35, 0.25)),
+  // Embers raked over: a fire settling.
+  settle: at(source("oven", 150), [0.02, 1.02, 2.52, 7.5], 0.5, 0.7),
+  // A dying fire's own small ticks.
+  ember: snaps(source("dying", 180), [0, 144], [0.02, 0.6], 0.05, 12),
   // Lightning
   arc: at(arc, [0.78, 1.69, 2.27], 0.36, 0.7),
   zap: at(arc, [0.78, 0.85, 1.69, 1.75, 2.27, 2.33, 2.39], 0.05),
@@ -216,7 +277,11 @@ const takes = {
 };
 
 const beds = {
-  "fire-bed": bed(source("campfire", 160), 13.4, 6),
+  "fire-bed": [bed(source("campfire", 160), 13.4, 6), bed(source("night", 150), 40.2, 6)],
+  "fire-roar": bed(lowpass(source("rumble", 60), 900), 20, 5, 1),
+  "fire-embers": bed(source("wick", 180), 12, 4, 1),
+  "fire-torch": bed(source("torch", 150), 10, 2.2, 0.5),
+  "fire-burn": bed(source("burning", 150), 3.2, 5, 0.8),
   "lightning-bed": bed(coil, 0.1, 4),
   "water-bed": bed(source("pour", 140), 4.35, 2.9),
   "ice-bed": bed(ice, 79.8, 6),
@@ -226,7 +291,7 @@ const beds = {
 };
 
 // A drop or a big crack rings on, so at the same peak it sounds far louder than a snap.
-const level = { drop: 0.45, ice: 0.8, shard: 0.85 };
+const level = { drop: 0.45, ice: 0.8, shard: 0.85, steam: 0.7, sizzle: 0.75, surge: 0.8 };
 const rms = (x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
 const clips = {};
 const pieces = [];
@@ -252,14 +317,17 @@ for (const [name, list] of Object.entries(takes)) {
     return [start, x.length];
   });
 }
-for (const [name, x] of Object.entries(beds)) {
-  const scale = Math.min(0.1 / rms(x), 0.9 / peak(x));
-  const cut = x.map((v) => v * scale);
-  // Run on past the loop point on both sides, so the encoder sees a continuous sound there.
-  add(cut.slice(-1323));
-  clips[name] = [[add(cut), cut.length]];
-  add(cut.slice(0, 1323));
-  add(gap);
+for (const [name, list] of Object.entries(beds)) {
+  clips[name] = [list].flat().map((x) => {
+    const scale = Math.min(0.1 / rms(x), 0.9 / peak(x));
+    const cut = x.map((v) => v * scale);
+    // Run on past the loop point on both sides, so the encoder sees a continuous sound there.
+    add(cut.slice(-1323));
+    const start = add(cut);
+    add(cut.slice(0, 1323));
+    add(gap);
+    return [start, cut.length];
+  });
 }
 
 const all = new Float32Array(end);

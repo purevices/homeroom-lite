@@ -2,7 +2,7 @@ import type { ThemeId } from "../themes";
 import { DEFAULT_EFFECTS, type Effects } from "./effects";
 import { tryLayer } from "./renderer";
 import { LAYERS } from "./shaders";
-import { igniteUI, type Touch } from "./powers";
+import { igniteUI, windThreshold, type Touch } from "./powers";
 
 // The window-wide layer each theme leaves on the app: drops on the glass, a low fire along the
 // bottom, the aurora along the top, a petal now and then. Fire and aurora draw their light with a
@@ -332,6 +332,8 @@ type WetPoint = {
   age: number;
   /** Over a button or icon: shows more, dries slower. */
   wet: boolean;
+  /** A gust spreads a thinner film than a slow run down the glass. */
+  film: number;
 };
 
 /** The wet path a drop leaves, oldest point first. */
@@ -355,6 +357,9 @@ type Drop = {
   /** Velocity, px/s; also how the drop is drawn stretched. */
   vx: number;
   vy: number;
+  /** Velocity from the Wind power, independent of downhill motion. */
+  wx: number;
+  wy: number;
   /** Distance run since the last bead was left. */
   travel: number;
   seed: number;
@@ -439,6 +444,8 @@ class RainSim extends Sim<Drop> {
       life: rand(14, 40) * (this.onSurface(x, y) ? 1.6 : 1) * Math.min(1, r / (2.5 * this.sizeK)),
       running: false,
       hold: rand(0.3, 2.2),
+      wx: 0,
+      wy: 0,
       vx: 0,
       vy: 0,
       travel: 0,
@@ -488,15 +495,22 @@ class RainSim extends Sim<Drop> {
     }
     t.width = Math.max(t.width * 0.98, p.r * 0.85);
     const last = t.points[t.points.length - 1];
-    if (last && Math.hypot(last.x - x, last.y - y) < 3) return;
-    t.points.push({ x, y, age: 0, wet: this.onSurface(x, y) });
+    const film = 1 / (1 + Math.abs(p.wx) / 110);
+    if (last && Math.hypot(last.x - x, last.y - y) < 3 + (1 - film) * 6) return;
+    t.points.push({ x, y, age: 0, wet: this.onSurface(x, y), film });
   }
 
   protected update(p: Drop, dt: number, _w: number, h: number) {
     p.age += dt;
     if (p.impact < SPLASH) p.impact += dt;
     const critical = this.critical(p);
+    const decay = Math.exp(-dt / 0.3);
+    p.wx *= decay;
+    p.wy *= decay;
     if (!p.running) {
+      p.x += p.wx * dt;
+      p.y += p.wy * dt;
+      if (p.wx * p.wx + p.wy * p.wy > 225 && p.r > 2.5 * this.sizeK) this.wet(p);
       p.vx *= Math.max(0, 1 - 10 * dt);
       p.vy *= Math.max(0, 1 - 10 * dt);
       // Wind and its own weight work a drop along the glass in fits and starts; small ones stay put.
@@ -524,9 +538,11 @@ class RainSim extends Sim<Drop> {
     const target = 230 * drive * grip;
     p.vy += (target - p.vy) * Math.min(1, 4 * dt);
     p.vx = (Math.sin(p.y * 0.035 + p.seed) * 0.18 + this.slant + this.windNow() / 500) * p.vy;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.travel += p.vy * dt;
+    const vx = p.vx + p.wx,
+      vy = p.vy + p.wy;
+    p.x += vx * dt;
+    p.y += vy * dt;
+    p.travel += Math.hypot(vx, vy) * dt;
     this.wet(p);
     // It sheds a bead every so often, and stops once it has lost enough water.
     if (p.travel > p.r * 1.8) {
@@ -591,15 +607,14 @@ class RainSim extends Sim<Drop> {
         if (p.r < 0.6) p.gone = true;
         continue;
       }
-      // Wind drives the water across the glass.
-      const d = Math.hypot(p.x - t.x, p.y - t.y) || 1;
-      const [nx, ny] =
-        speed > 50 ? [t.vx / speed, t.vy / speed] : [(p.x - t.x) / d, (p.y - t.y) / d];
-      const step = 240 * k * t.strength * dt;
-      p.x += nx * step;
-      p.y += ny * step;
+      const u = speed * k * t.strength;
+      const critical = windThreshold(p.r / this.sizeK);
+      if (u <= critical) continue;
+      const f = 1 - Math.exp(-dt / 0.25);
+      p.wx += (t.vx * k - p.wx) * f;
+      const target = t.vy > 0 || u > 1.6 * critical ? t.vy * k : 0;
+      p.wy += (target - p.wy) * f;
       p.hold = 0;
-      if (p.r > 1.5 * this.sizeK) this.wet(p);
     }
     compact(this.items, (p) => !p.gone);
     return steam;
@@ -625,6 +640,8 @@ class RainSim extends Sim<Drop> {
             const k = v2 / (v1 + v2);
             keep.x += (lose.x - keep.x) * k * (keep.running ? 0.3 : 1);
             keep.y += (lose.y - keep.y) * k * (keep.running ? 0.3 : 1);
+            keep.wx += (lose.wx - keep.wx) * k;
+            keep.wy += (lose.wy - keep.wy) * k;
             keep.r = Math.min(Math.cbrt(v1 + v2), 16 * this.sizeK);
             keep.life = Math.max(keep.life, lose.life);
             keep.impact = Math.min(keep.impact, lose.impact);
@@ -692,7 +709,7 @@ class RainSim extends Sim<Drop> {
       const stops = Math.min(n, 8);
       for (let k = 0; k < stops; k++) {
         const q = pts[Math.round((k / (stops - 1)) * (n - 1))]!;
-        const a = wetness(q) * (q.wet ? 0.2 : 0.08);
+        const a = wetness(q) * q.film * (q.wet ? 0.2 : 0.08);
         const along = clamp(((q.x - first.x) * ax + (q.y - first.y) * ay) / span2);
         sheen.addColorStop(along, `rgba(225,235,255,${a})`);
       }
@@ -717,7 +734,9 @@ class RainSim extends Sim<Drop> {
       g.stroke();
     }
     g.globalAlpha = (0.95 - 0.25 * smooth(2.4, 1, p.r)) * (1 - drying);
-    const speed = Math.hypot(p.vx, p.vy);
+    const vx = p.vx + p.wx,
+      vy = p.vy + p.wy;
+    const speed = Math.hypot(vx, vy);
     if (speed < 15) {
       g.drawImage(this.drop, p.x - r, p.y - r * 1.05, r * 2, r * 2.1);
       return;
@@ -726,7 +745,7 @@ class RainSim extends Sim<Drop> {
     const stretch = 1 + Math.min(speed / 260, 0.6);
     g.save();
     g.translate(p.x, p.y);
-    g.rotate(Math.atan2(p.vy, p.vx) - Math.PI / 2);
+    g.rotate(Math.atan2(vy, vx) - Math.PI / 2);
     g.drawImage(
       this.drop,
       -r / Math.sqrt(stretch),
@@ -2405,7 +2424,15 @@ class OceanSim extends Sim<Bubble> {
 // whole window lights up, and every drop and streak of rain catches the flash. The cursor moves the
 // water on the glass as in Rain.
 
-type Streak = { x: number; y: number; len: number; speed: number; alpha: number; depth: number };
+type Streak = {
+  vx: number;
+  x: number;
+  y: number;
+  len: number;
+  speed: number;
+  alpha: number;
+  depth: number;
+};
 type Bolt = { paths: { pts: number[]; width: number }[]; age: number; strokes: number[] };
 
 /** A jagged channel from (x0, y0) to (x1, y1), as a flat [x, y, x, y, …] list. */
@@ -2435,6 +2462,25 @@ function channel(x0: number, y0: number, x1: number, y1: number, rough: number) 
 
 class StormSim extends RainSim {
   private streaks: Streak[] = [];
+  private gusts: (Touch & { age: number })[] = [];
+
+  override touch(t: Touch, dt: number) {
+    if (t.kind === "wind" && (t.vx || t.vy)) {
+      // Sample sustained wind at tenths of a second, so a fast display doesn't
+      // displace all four travelling gusts before any can leave the cursor.
+      const last = this.gusts.at(-1);
+      if (
+        !last ||
+        last.age >= 0.095 ||
+        Math.hypot(last.x - t.x, last.y - t.y) > t.reach * 0.5 ||
+        last.vx * t.vx + last.vy * t.vy < 0
+      ) {
+        if (this.gusts.length === 4) this.gusts.shift();
+        this.gusts.push({ ...t, age: 0 });
+      }
+    }
+    return super.touch(t, dt);
+  }
   private bolts: Bolt[] = [];
   private flashLight = 0;
   /** Where the last light came from, across the window (0..1). */
@@ -2492,19 +2538,31 @@ class StormSim extends RainSim {
     for (let i = 0; i < n && this.streaks.length < 700; i++) {
       const depth = rand(0.2, 1);
       const len = this.vary(18, 46) * this.sizeK * (0.5 + 0.5 * depth);
+      const speed = this.vary(900, 1400) * (0.6 + 0.4 * depth);
       this.streaks.push({
         x: rand(-0.4 * w, 1.4 * w),
         y: -len,
         len,
-        speed: this.vary(900, 1400) * (0.6 + 0.4 * depth),
+        speed,
+        vx: speed * this.slant * 1.6,
         alpha: rand(0.4, 1) * (0.06 + 0.07 * boost) * (0.5 + 0.5 * depth),
         depth,
       });
     }
     const lean = this.slant * 1.6;
+    compact(this.gusts, (g) => {
+      g.age += dt;
+      g.x += 0.5 * g.vx * dt;
+      g.y += 0.5 * g.vy * dt;
+      return g.age < 0.4;
+    });
     this.streaks = this.streaks.filter((s) => {
+      let ux = 0;
+      for (const g of this.gusts)
+        ux += g.vx * g.strength * reachOf(g, s.x, s.y) * (1 - g.age / 0.4);
+      s.vx += (s.speed * lean + ux - s.vx) * (1 - Math.exp(-dt / (0.15 + 0.45 * s.depth)));
       s.y += s.speed * motion;
-      s.x += s.speed * lean * motion;
+      s.x += s.vx * motion;
       return s.y - s.len < h;
     });
     // Lightning.
@@ -2543,9 +2601,9 @@ class StormSim extends RainSim {
     // Rain behind the glass, brighter as it catches the flash.
     g.strokeStyle = "rgb(200,210,240)";
     g.lineCap = "round";
-    const lean = this.slant * 1.6;
     for (const s of this.streaks) {
-      g.globalAlpha = Math.min(1, s.alpha * (1 + 5 * f));
+      const lean = s.vx / s.speed;
+      g.globalAlpha = Math.min(1, (s.alpha * (1 + 5 * f)) / Math.sqrt(1 + lean * lean));
       g.lineWidth = (0.6 + 0.8 * s.depth) * this.sizeK;
       g.beginPath();
       g.moveTo(s.x, s.y);

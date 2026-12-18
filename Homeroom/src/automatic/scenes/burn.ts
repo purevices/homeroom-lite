@@ -57,7 +57,7 @@ const THAW = 0.6;
 /** A setting cell holds this cold while it freezes, which carries the freeze on. */
 const FROST = 0.95;
 /** Ice laid down per second while a cell sets (twice as fast where there is water). */
-const SET = 0.8;
+const SET = 1.8;
 /** Water over this film runs down. */
 const FILM = 0.2;
 /** How fast what is over the film runs down, per second. */
@@ -214,6 +214,10 @@ export class Scorch {
   /** Each cell's own freezing point and how thick its ice sets. */
   private freezeAt: Float32Array;
   private depth: Float32Array;
+  /** Char still glowing inside long after the flames are gone, 0..1, and cracks from a blow or from
+   *  meeting the opposite temperature, 0..1. */
+  private ember: Float32Array;
+  private cracks: Float32Array;
   /** Setting: freezing now, laying ice down and holding the cold that carries the freeze on. */
   private setting: Uint8Array;
   private spent: Uint8Array;
@@ -224,6 +228,9 @@ export class Scorch {
   private icicleMax: Float32Array;
   /** Water gathering at the bottom edge to drip. */
   private gather: Float32Array;
+  private radius: number;
+  private sides: Float32Array;
+  private gust: undefined | { x: number; y: number; radius: number; ux: number; uy: number };
   private soot: HTMLCanvasElement;
   private light: HTMLCanvasElement;
   private water: HTMLCanvasElement;
@@ -243,6 +250,7 @@ export class Scorch {
    *  (hottest, chilling, damp) would not show: a settled element is painted a few times a second. */
   private paintedAt = -1e9;
   private changed = true;
+  private frontRings: { rings: number[][]; next: number; time: number } | undefined;
   /** Whether the glow layer had anything in it last paint. */
   private glowing = false;
   /** The marks, water and ice composed once at the window's resolution and redrawn only when they
@@ -272,7 +280,14 @@ export class Scorch {
   marks = 0;
   /** Mean water and ice (snow counted in) on it. */
   damp = 0;
+  /** A puddle can carry a strike even when most of a large tile is dry. */
+  get conductive() {
+    return this.damp >= 0.02 || (this.damp > 0.002 && this.wet.some((v) => v >= 0.08));
+  }
   icy = 0;
+  /** Mean cracks, and the brightest ember. */
+  cracked = 0;
+  embers = 0;
   /** Any cold still working (a freeze may still be running). */
   chilling = false;
   /** Water boiled off since the layer last took it, for steam. */
@@ -281,10 +296,13 @@ export class Scorch {
   ash: number[] = [];
   /** Drips off the bottom since the layer last took them: x px from the left, how dirty (0..1), and
    *  whether off an icicle tip (y then the tip, below the bottom edge). */
-  drips: { x: number; dirt: number; below: number }[] = [];
+  drips: ({ x: number; dirt: number; below: number } & (
+    { side?: never } | { side: 1 | -1; y: number; ux: number }
+  ))[] = [];
 
   private remainder = 0;
   constructor(width: number, height: number, picture = false, radius = 0) {
+    this.radius = radius = Math.min(radius, width / 2, height / 2);
     this.width = width;
     this.height = height;
     this.cols = Math.max(2, Math.ceil(width / CELL));
@@ -307,12 +325,15 @@ export class Scorch {
     this.nextChill = new Float32Array(n);
     this.freezeAt = new Float32Array(n);
     this.depth = new Float32Array(n);
+    this.ember = new Float32Array(n);
+    this.cracks = new Float32Array(n);
     this.setting = new Uint8Array(n);
     this.spent = new Uint8Array(n);
     this.lit = new Uint8Array(n);
     this.icicle = new Float32Array(this.cols);
     this.icicleMax = new Float32Array(this.cols);
     this.gather = new Float32Array(this.cols);
+    this.sides = new Float32Array(2 * this.rows);
     const seed = Math.random() * 100;
     for (let j = 0; j < this.rows; j++) {
       for (let i = 0; i < this.cols; i++) {
@@ -390,6 +411,8 @@ export class Scorch {
   /** Adds heat in a soft disc at (x, y), px from the element's top left. */
   heat(x: number, y: number, radius: number, amount: number) {
     this.around(x, y, radius, (k, f) => {
+      // Heat on thick ice splits it before it melts.
+      if (this.ice[k]! > 0.25) this.split(k, amount * f * 1.4);
       const t = Math.min(HOTTEST, this.temp[k]! + amount * f);
       this.temp[k] = t;
       // Warm now, so the next step works the heat through instead of treating it as cold.
@@ -408,10 +431,26 @@ export class Scorch {
     });
   }
 
+  private split(k: number, amount: number) {
+    this.cracks[k] = Math.min(1, this.cracks[k]! + amount);
+    this.cracked = Math.max(this.cracked, 0.003);
+    this.changed = true;
+  }
+
+  /** A hard blow at (x, y) cracks the surface round it. */
+  fracture(x: number, y: number, radius: number, amount: number) {
+    this.around(x, y, radius, (k, f) => this.split(k, amount * f));
+  }
+
   /** Heat at (x, y), px from the top left (0 outside). */
   heatAt(x: number, y: number) {
     const k = this.cellOf(x, y);
     return k < 0 ? 0 : this.temp[k]!;
+  }
+
+  wetAt(x: number, y: number) {
+    const k = this.cellOf(x, y);
+    return k < 0 ? 0 : this.wet[k]!;
   }
 
   /** Heat at (x, y) if that spot is alight and still has fuel, else 0: only real flames pass fire on. */
@@ -436,11 +475,69 @@ export class Scorch {
       this.temp[k] = t;
       steam += Math.max(0, before - Math.max(t, BOIL)) * 0.6;
       this.wet[k] = Math.min(1, this.wet[k]! + a);
+      this.ember[k]! *= Math.exp(-9 * a);
       this.lit[k] = 0;
     });
     this.damp = Math.max(this.damp, 0.011);
     if (steam > 0) this.hottest = Math.max(this.hottest, 0.03);
     return steam;
+  }
+
+  /** Flood only the connected film. Bucket arrival times once so a moving
+   * freeze front visits each wet cell once, even on the largest controls. */
+  flashFreeze(x: number, y: number, strength: number, delay = 0, still = false) {
+    const start = this.cellOf(x, y);
+    if (start < 0 || this.wet[start]! <= 0.08) return;
+    const seen = new Uint8Array(this.wet.length);
+    const cells = [start],
+      rings: number[][] = [];
+    seen[start] = 1;
+    const visit = (k: number) => {
+      if (!seen[k] && this.wet[k]! > 0.08) {
+        seen[k] = 1;
+        cells.push(k);
+      }
+    };
+    for (let i = 0; i < cells.length; i++) {
+      const k = cells[i]!,
+        col = k % this.cols;
+      const [cx, cy] = this.cellAt(k);
+      const distance = Math.hypot(cx - x, cy - y) + 20 * this.grain[k]! - 10;
+      const ring = Math.max(0, Math.floor(distance / (10 * strength)));
+      (rings[ring] ??= []).push(k);
+      if (col) visit(k - 1);
+      if (col + 1 < this.cols) visit(k + 1);
+      visit(k - this.cols);
+      visit(k + this.cols);
+    }
+    this.frontRings = { rings, next: 0, time: -delay };
+    this.chilling = true;
+    if (still) this.advanceFreeze(Infinity);
+  }
+
+  private advanceFreeze(dt: number) {
+    const f = this.frontRings;
+    if (!f) return;
+    f.time += dt;
+    while (f.next < f.rings.length && f.next < f.time * 60) {
+      for (const k of f.rings[f.next++] ?? []) {
+        const w = this.wet[k]!;
+        if (w <= 0.08) continue;
+        this.ice[k] = Math.max(this.ice[k]!, Math.min(this.depth[k]!, w * 1.1));
+        this.wet[k] = w * 0.15;
+        this.setting[k] = 1;
+        this.chill[k]! += 0.4;
+        this.changed = true;
+      }
+    }
+    if (f.next === f.rings.length) this.frontRings = undefined;
+  }
+
+  freezePendant(x: number, length: number) {
+    const i = Math.min(this.cols - 1, Math.max(0, Math.floor(x / CELL)));
+    this.icicleMax[i] = Math.max(this.icicleMax[i]!, length);
+    this.icicle[i] = Math.min(this.icicleMax[i]!, this.icicle[i]! + length);
+    this.changed = true;
   }
 
   /** The ice power's cold on (x, y): takes the heat out, puts fire out, and freezes what gets cold
@@ -452,7 +549,19 @@ export class Scorch {
       const before = this.temp[k]!;
       this.temp[k] = before * Math.exp(-8 * a);
       steam += (before - this.temp[k]!) * 0.3;
+      // Glowing hot and suddenly freezing: it shrinks too fast and cracks.
+      const hot = Math.max(before, this.ember[k]!);
+      if (hot > 0.3) this.split(k, hot * a * 5);
+      this.ember[k]! *= Math.exp(-8 * a);
       this.chill[k] = Math.min(1.5, this.chill[k]! + a);
+      // Direct hits nucleate ice as soon as the local freezing point is reached.
+      // Cold spreading to neighbours still uses the slower natural growth in tick().
+      if (
+        this.temp[k]! < 0.12 &&
+        this.chill[k]! > this.freezeAt[k]! &&
+        this.ice[k]! < this.depth[k]! * 0.7
+      )
+        this.setting[k] = 1;
       if (a > 0.004) this.lit[k] = 0;
     });
     this.chilling = true;
@@ -473,7 +582,8 @@ export class Scorch {
 
   /** Wind across (x, y): blows flames out (cools what burns and puts it out), dries water and blows
    *  loose snow off. */
-  blow(x: number, y: number, radius: number, amount: number) {
+  blow(x: number, y: number, radius: number, amount: number, ux = 0, uy = 0) {
+    if (ux || uy) this.gust = { x, y, radius, ux, uy };
     this.changed = true;
     this.around(x, y, radius, (k, f) => {
       const a = amount * f;
@@ -482,6 +592,32 @@ export class Scorch {
       this.wet[k] = Math.max(0, this.wet[k]! - a * 0.25);
       this.snow[k] = Math.max(0, this.snow[k]! - a * 0.4);
     });
+  }
+
+  /** Nearest substantial piece of the sheet, including when the core
+   * has already hollowed out its centre. Only sampled on a stripping pulse. */
+  nearestIce(x: number, y: number, reach: number) {
+    let best = -1,
+      d = reach * reach;
+    for (let k = 0; k < this.ice.length; k++) {
+      if (this.ice[k]! + this.snow[k]! < 0.06) continue;
+      const dx = ((k % this.cols) + 0.5) * CELL - x,
+        dy = (Math.floor(k / this.cols) + 0.5) * CELL - y;
+      const distance = dx * dx + dy * dy;
+      if (distance < d) {
+        d = distance;
+        best = k;
+      }
+    }
+    return best < 0 ? null : this.cellAt(best);
+  }
+
+  iceDepth(x: number, y: number, r: number) {
+    let depth = 0;
+    this.around(x, y, r, (k) => {
+      depth = Math.max(depth, this.ice[k]! / this.depth[k]!);
+    });
+    return depth;
   }
 
   /** Breaks the ice and snow round (x, y) off, and any icicles under it. Returns how much came off. */
@@ -517,6 +653,8 @@ export class Scorch {
       this.snow[k] = Math.max(0, this.snow[k]! - a);
       this.wet[k] = Math.max(0, this.wet[k]! - a);
       this.dirt[k] = Math.max(0, this.dirt[k]! - a);
+      this.ember[k] = Math.max(0, this.ember[k]! - a);
+      this.cracks[k] = Math.max(0, this.cracks[k]! - a);
       this.chill[k] = Math.max(0, this.chill[k]! - a);
       this.temp[k]! *= Math.exp(-4 * a);
       this.lit[k] = 0;
@@ -555,7 +693,7 @@ export class Scorch {
 
   /** Nothing hot, no cold at work and no water running: only marks and ice wearing off slowly. */
   get cold() {
-    return this.hottest < 0.02 && !this.chilling && this.damp < 0.01;
+    return !this.frontRings && this.hottest < 0.02 && !this.chilling && this.damp < 0.01;
   }
 
   /** Nothing left to show. */
@@ -568,6 +706,7 @@ export class Scorch {
       this.char < 0.002 &&
       this.damp < 0.002 &&
       this.icy < 0.002 &&
+      this.cracked < 0.002 &&
       icicles < 0.5
     );
   }
@@ -575,14 +714,17 @@ export class Scorch {
   step(dt: number) {
     if (this.cold) {
       this.fade(dt);
+      this.gust = undefined;
       return;
     }
     // Small steps keep the heat flow stable.
     this.remainder += dt;
+    if (this.remainder < 1 / 60) return;
     while (this.remainder >= 1 / 60) {
       this.tick(1 / 60);
       this.remainder -= 1 / 60;
     }
+    this.gust = undefined;
   }
 
   private fade(dt: number) {
@@ -592,7 +734,11 @@ export class Scorch {
     let marks = 0;
     let damp = 0;
     let icy = 0;
+    let cracked = 0;
+    let embers = 0;
     for (let k = 0; k < n; k++) {
+      embers = Math.max(embers, this.smoulder(k, dt, wet[k]! > 0.03));
+      cracked += this.cracks[k] = Math.max(0, this.cracks[k]! - dt / FADE);
       // Ice and snow melt slowly to water, water dries, marks wear off.
       const melt = Math.min(ice[k]!, dt * 0.012);
       ice[k]! -= melt;
@@ -617,13 +763,24 @@ export class Scorch {
     this.marks = marks / n;
     this.damp = damp / n;
     this.icy = icy / n;
+    this.cracked = cracked / n;
+    this.embers = embers;
     this.front = [];
     this.freezing = [];
     this.burning = 0;
     this.hottest = 0;
   }
 
+  /** Char keeps glowing for half a minute or so, dying down, unless something puts it out. */
+  private smoulder(k: number, dt: number, out: boolean) {
+    const e = this.ember[k]!;
+    if (e <= 0) return 0;
+    const left = e * Math.exp(-dt * (out ? 8 : 0.06 + 0.75 * this.ignite[k]! ** 2));
+    return (this.ember[k] = left < 0.02 ? 0 : left);
+  }
+
   private tick(dt: number) {
+    this.advanceFreeze(dt);
     const { cols, rows, temp, next, fuel, scorch, ignite, wet, ice, snow, chill, nextChill } = this;
     const n = cols * rows;
     // Heat flow: spread to the four neighbours, and rise one cell with the hot air. Cold the same, but
@@ -653,6 +810,8 @@ export class Scorch {
     let damp = 0;
     let icy = 0;
     let chilling = false;
+    let cracked = 0;
+    let embers = 0;
     this.front = [];
     this.freezing = [];
     for (let k = 0; k < n; k++) {
@@ -751,6 +910,12 @@ export class Scorch {
         this.spent[k] = 1;
         this.ash.push(k);
       }
+      if (t > 0.35 && f < 0.8) {
+        const glow = Math.min(1, (t - 0.2) * 0.95) * Math.min(1, (0.8 - f) * 2);
+        if (glow > this.ember[k]!) this.ember[k] = glow;
+      }
+      embers = Math.max(embers, this.smoulder(k, dt, damped));
+      cracked += this.cracks[k]!;
       fuel[k] = f;
       temp[k] = t;
       wet[k] = w;
@@ -765,6 +930,8 @@ export class Scorch {
     }
     this.icicles(dt, chilling);
     this.burning = burning;
+    this.cracked = cracked / n;
+    this.embers = embers;
     this.hottest = hottest;
     this.chilling = chilling;
     this.char = char / n;
@@ -784,20 +951,66 @@ export class Scorch {
         const k = j * cols + i;
         const w = wet[k]!;
         if (w <= FILM || ice[k]! > 0.3) continue;
-        const out = (w - FILM) * Math.min(1, RUN * dt * (0.5 + grain[k]!));
-        const carried = dirt[k]! * (out / w);
+        const gust = this.gust;
+        const x = (i + 0.5) * CELL,
+          y = (j + 0.5) * CELL;
+        const falloff = gust
+          ? clamp01(1 - ((x - gust.x) ** 2 + (y - gust.y) ** 2) / gust.radius ** 2)
+          : 0;
+        const ux = (gust?.ux ?? 0) * falloff;
+        const down = 1 + (Math.max(0, gust?.uy ?? 0) * falloff) / 900;
+        let out = (w - FILM) * Math.min(1, RUN * dt * (0.5 + grain[k]!) * down);
+        let carried = dirt[k]! * (out / w);
         wet[k] = w - out;
         dirt[k]! -= carried;
+        // Always write to the next row. Otherwise a rightward gust would move
+        // the same water again each time the loop advances one column.
+        if (ux) {
+          const share = Math.min(0.6, Math.abs(ux) / 600);
+          const side = ux < 0 ? -1 : 1;
+          const col = i + side;
+          if (col < 0 || col >= cols) {
+            const row = Math.max(this.radius, Math.min(this.height - this.radius, y));
+            const slot = Math.min(rows - 1, Math.floor(row / CELL)) * 2 + (side > 0 ? 1 : 0);
+            this.sides[slot]! += out * share;
+            if (this.sides[slot]! >= DRIP) {
+              this.sides[slot]! -= DRIP;
+              this.drips.push({
+                side,
+                x: side < 0 ? 0 : this.width,
+                y: row,
+                ux,
+                below: 0,
+                dirt: Math.min(1, carried / out),
+              });
+            }
+            out *= 1 - share;
+            carried *= 1 - share;
+          } else if (j < rows - 1 && ice[k + cols + side]! <= 0.3) {
+            const q = k + cols + side;
+            const sent = Math.min(1 - wet[q]!, out * share);
+            const soil = carried * (sent / out);
+            wet[q]! += sent;
+            dirt[q]! += soil;
+            out -= sent;
+            carried -= soil;
+          }
+        }
         if (j === rows - 1) {
-          gather[i]! += out;
-          if (gather[i]! > DRIP) {
-            gather[i]! -= DRIP;
-            this.drips.push({ x: (i + 0.5) * CELL, dirt: Math.min(1, carried / out), below: 0 });
+          // Route the curved part of the lip to the nearest straight column.
+          const first = Math.ceil(this.radius / CELL - 0.5);
+          const last = Math.floor((this.width - this.radius) / CELL - 0.5);
+          const col = Math.max(first, Math.min(last, i));
+          gather[col]! += out;
+          if (gather[col]! > DRIP) {
+            gather[col]! -= DRIP;
+            const x = first > last ? this.width / 2 : (col + 0.5) * CELL;
+            this.drips.push({ x, dirt: Math.min(1, carried / out), below: 0 });
           }
           continue;
         }
         // Mostly straight down, sometimes off to one side.
-        const r = Math.random();
+        const r = ux ? 0.5 : Math.random();
         const di = r < 0.12 && i > 0 ? -1 : r > 0.88 && i < cols - 1 ? 1 : 0;
         const q = k + cols + di;
         if (ice[q]! > 0.3) {
@@ -828,6 +1041,39 @@ export class Scorch {
         icicle[i] = Math.max(0, l - melt);
         if (Math.random() < melt * 0.6) this.drips.push({ x: (i + 0.5) * CELL, dirt: 0, below: l });
       }
+    }
+  }
+
+  /** Water on it is being boiled off. */
+  get steaming() {
+    return this.damp > 0.01 && this.hottest > 0.06;
+  }
+
+  /** Writes the cells out for the graphics card, if they changed enough to send again (since: s since
+   *  the last time). a: burnt, scorched, heat, wet. b: ice, snow, flame, cracks. */
+  send(a: Uint8Array, b: Uint8Array, since: number) {
+    if (!this.changed && since < (this.cold ? (this.embers > 0 ? 0.1 : 0.5) : 1 / 30)) return false;
+    if (since < 1 / 60) return false;
+    this.changed = false;
+    const { fuel, scorch, temp, ember, wet, ice, snow, lit, cracks } = this;
+    for (let k = 0, o = 0; k < fuel.length; k++, o += 4) {
+      a[o] = 255 * (1 - fuel[k]!);
+      a[o + 1] = 255 * Math.min(1, scorch[k]!);
+      a[o + 2] = 255 * Math.min(1, Math.max((temp[k]! - 0.25) * 0.9, ember[k]!));
+      a[o + 3] = 255 * Math.min(1, wet[k]!);
+      b[o] = 255 * Math.min(1, ice[k]!);
+      b[o + 1] = 255 * Math.min(1, snow[k]!);
+      b[o + 2] = lit[k] ? 255 * Math.min(1, 0.45 + fuel[k]! * 1.2) : 0;
+      b[o + 3] = 255 * cracks[k]!;
+    }
+    return true;
+  }
+
+  /** Every icicle: px from the left, how long, and how it bends. */
+  eachIcicle(each: (x: number, length: number, bend: number) => void) {
+    for (let i = 0; i < this.cols; i++) {
+      const l = this.icicle[i]!;
+      if (l >= 1) each((i + 0.5) * CELL, l, (this.grain[i]! - 0.5) * l * 0.1);
     }
   }
 

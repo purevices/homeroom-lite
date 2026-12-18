@@ -31,6 +31,7 @@ precision highp float;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uI;
+uniform float uWind;
 uniform vec3 uAccent;
 uniform vec4 uShade;
 out vec4 outColor;
@@ -180,7 +181,7 @@ vec3 scene(vec2 fc) {
   // Condensation softens the view; the paths the drops cleared are sharper.
   vec3 bg = city(uv, mix(1.0, 0.65, wipe));
   // Rain falling outside, catching the light.
-  vec2 s = vec2(p.x * 70.0 + p.y * 9.0, p.y * 1.6 + uTime * 3.2);
+  vec2 s = vec2(p.x * 70.0 + p.y * (9.0 + 40.0 * uWind), p.y * 1.6 + uTime * 3.2);
   float sh = hash11(floor(s.x));
   float streak = (1.0 - smoothstep(0.0, 0.25, abs(fract(s.x) - 0.5))) * smoothstep(0.8, 1.0, fract(s.y + sh * 7.0));
   bg += vec3(0.5, 0.55, 0.65) * streak * step(sh, uI * 0.5) * 0.05;

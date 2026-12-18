@@ -1,5 +1,6 @@
 import type { PowerKind } from "../scenes/powers";
 import { Bank, type Take } from "./bank";
+import type { Clip } from "./clips";
 import { compose, matter, type Cue, type Layer } from "./recipes";
 
 export type Channel = "ui" | "powers";
@@ -30,6 +31,19 @@ export type Voice = {
   channel: Channel;
   cue: Cue;
   held: boolean;
+  /** Named loops inside the sound whose level is turned separately (a roar under the crackle). */
+  layers?: Map<string, GainNode>;
+};
+
+/** One looping recording inside a continuous sound. */
+export type Bed = {
+  clip: Clip;
+  gain: number;
+  name?: string;
+  rate?: number;
+  pan?: number;
+  /** Speed it slides to while it plays, for a pass that drops in pitch. */
+  glide?: number;
 };
 
 /** A held sound has two beds and its crackles: plenty, but never an unbounded pile. */
@@ -155,7 +169,41 @@ export class Player {
       const take = this.bank.draw(bed);
       if (take) this.start(voice, take, 0, bedGain * 0.7, side < 0 ? 0.97 : 1.04, side, true);
     }
+    // Fire has a low roar under its crackle that only comes up as the hold charges.
+    if (power === "fire") this.layer(voice, { clip: "fire-roar", gain: 0, name: "roar" });
     return voice;
+  }
+
+  /** A continuous sound made only of loops, each turned up and down by name. */
+  loop(channel: Channel, cue: Cue, beds: Bed[], pan: number): Voice | undefined {
+    if (!this.active || !this.levels[channel] || document.hidden) return;
+    if (this.device?.ctx.state !== "running") return;
+    const voice = this.voice(channel, cue, 1, pan, true);
+    if (!voice) return;
+    for (const bed of beds) this.layer(voice, bed);
+    return voice;
+  }
+
+  private layer(voice: Voice, bed: Bed) {
+    const take = this.bank.draw(bed.clip);
+    if (!take) return;
+    const { gain, source } = this.start(
+      voice,
+      take,
+      0,
+      bed.gain,
+      bed.rate ?? 1,
+      bed.pan ?? 0,
+      true,
+    );
+    (voice.layers ??= new Map()).set(bed.name ?? bed.clip, gain);
+    if (bed.glide) source.playbackRate.setTargetAtTime(bed.glide, gain.context.currentTime, 0.35);
+  }
+
+  /** Turns one named loop of a sound up or down, smoothly. */
+  level(voice: Voice, name: string, gain: number, tau = 0.08) {
+    const node = voice.layers?.get(name);
+    node?.gain.setTargetAtTime(gain, node.context.currentTime, tau);
   }
 
   /** Adds recordings to a sound that is already playing. */
@@ -225,13 +273,14 @@ export class Player {
       source.loopEnd = take.start + take.length;
       source.start(0, take.start + Math.random() * take.length);
     } else source.start(ctx.currentTime + at, take.start, take.length);
+    return { gain, source };
   }
 
-  fade(voice: Voice) {
+  fade(voice: Voice, tau?: number) {
     if (!this.voices.delete(voice)) return;
     const now = voice.gain.context.currentTime;
     // Let go of a hold and it dies down; a cut-off one-shot just gets out of the way.
-    const slow = voice.held ? 0.05 : 0.012;
+    const slow = tau ?? (voice.held ? 0.05 : 0.012);
     voice.gain.gain.setTargetAtTime(0, now, slow);
     for (const source of voice.sources) source.stop(now + slow * 7);
   }

@@ -9,6 +9,8 @@ export type Fork = {
   /** How far along its parent it starts (0..1), so the leader reaches it in turn. */
   from: number;
   depth: number;
+  /** How bright it is against the main channel. */
+  light: number;
 };
 
 export type Bolt = {
@@ -24,47 +26,85 @@ export type Bolt = {
   /** When the return strokes come, s after the leader lands. */
   strokes: number[];
   seed: number;
+  /** It starts at the cursor and follows it while it lights. */
+  tied?: boolean;
+  retract?: boolean;
 };
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
-/** A jagged line by midpoint displacement: each pass halves the segments and shakes the new points
- *  sideways, by less each time, so it is rough at every scale like a real channel. */
-function jag(x0: number, y0: number, x1: number, y1: number, rough: number, passes: number) {
-  let pts = [x0, y0, x1, y1];
-  let shake = Math.hypot(x1 - x0, y1 - y0) * rough;
-  for (let p = 0; p < passes; p++) {
-    const out = [pts[0]!, pts[1]!];
-    for (let i = 0; i + 3 < pts.length; i += 2) {
-      const ax = pts[i]!;
-      const ay = pts[i + 1]!;
-      const bx = pts[i + 2]!;
-      const by = pts[i + 3]!;
-      const len = Math.hypot(bx - ax, by - ay) || 1;
-      const off = rand(-shake, shake);
-      out.push((ax + bx) / 2 + (-(by - ay) / len) * off, (ay + by) / 2 + ((bx - ax) / len) * off);
-      out.push(bx, by);
-    }
-    pts = out;
-    shake *= 0.55;
+/** A number from a bell curve: mostly within 1 of 0. */
+const gauss = () =>
+  Math.sqrt(-2 * Math.log(Math.random() + 1e-9)) * Math.cos(Math.PI * 2 * Math.random());
+
+/** The way a stepped leader goes: steps of uneven length, each turned a little from the last, with a
+ *  slow drift that keeps coming back to the way it set out. Not a line shaken sideways, which is what
+ *  makes drawn lightning look drawn. `bend` is how far off it starts. */
+function walk(n: number, step: number, bend: number) {
+  let w = 0;
+  let x = 0;
+  let y = 0;
+  const p = [0, 0];
+  for (let i = 0; i < n; i++) {
+    w = 0.9 * w + 0.38 * 0.436 * gauss();
+    const a = bend * Math.exp(-i / 10) + w + 0.26 * gauss();
+    const l = step * Math.exp(0.45 * gauss());
+    x += Math.cos(a) * l;
+    y += Math.sin(a) * l;
+    p.push(x, y);
   }
-  return pts;
+  return p;
 }
 
-/** Forks off a channel, and forks off those, each shorter and thinner. */
-function branch(path: number[], length: number, forky: number, depth: number, out: Fork[]) {
+/** Turns and stretches a path that starts at 0, 0 so it runs from one point to the other. */
+function lay(p: number[], x0: number, y0: number, x1: number, y1: number) {
+  const ex = p[p.length - 2]!;
+  const ey = p[p.length - 1]!;
+  const d = ex * ex + ey * ey || 1;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const re = (dx * ex + dy * ey) / d;
+  const im = (dy * ex - dx * ey) / d;
+  const out: number[] = [];
+  for (let i = 0; i < p.length; i += 2)
+    out.push(x0 + p[i]! * re - p[i + 1]! * im, y0 + p[i]! * im + p[i + 1]! * re);
+  return out;
+}
+
+/** Forks off a channel, and forks off those: most of them faint, each shorter than what is left. */
+function branch(
+  path: number[],
+  step: number,
+  forky: number,
+  depth: number,
+  light: number,
+  out: Fork[],
+) {
   const n = path.length / 2;
-  const along = Math.atan2(path[path.length - 1]! - path[1]!, path[path.length - 2]! - path[0]!);
-  for (let i = 2; i < n - 2; i++) {
-    if (Math.random() > (depth === 1 ? 0.11 : 0.07) * forky) continue;
-    const x = path[i * 2]!;
-    const y = path[i * 2 + 1]!;
-    const a = along + rand(0.3, 0.95) * (Math.random() < 0.5 ? -1 : 1);
-    const reach = length * (1 - i / n) * rand(0.25, 0.6);
-    if (reach < 6) continue;
-    const fork = jag(x, y, x + Math.cos(a) * reach, y + Math.sin(a) * reach, 0.22, 4);
-    out.push({ path: fork, from: i / n, depth });
-    if (depth < 2) branch(fork, reach, forky * 0.8, depth + 1, out);
+  let i = n * 0.06;
+  for (;;) {
+    i += 1 - (Math.log(1 - Math.random()) * 0.11 * n * (depth === 1 ? 1 : 1.5)) / forky;
+    const k = Math.floor(i);
+    if (k > n * 0.92) return;
+    const left = n - k;
+    const m = Math.max(
+      3,
+      Math.floor(Math.min(left * 0.9, (0.12 - 0.35 * Math.log(1 - Math.random())) * left)),
+    );
+    const on = Math.min(n - 1, k + 4);
+    const x = path[k * 2]!;
+    const y = path[k * 2 + 1]!;
+    const a = Math.atan2(path[on * 2 + 1]! - y, path[on * 2]! - x);
+    const side = (Math.random() < 0.5 ? -1 : 1) * (0.28 + 0.25 * Math.abs(gauss()));
+    const p = walk(m, depth === 1 ? step : step * 0.72, side);
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const fork: number[] = [];
+    for (let j = 0; j < p.length; j += 2)
+      fork.push(x + p[j]! * cos - p[j + 1]! * sin, y + p[j]! * sin + p[j + 1]! * cos);
+    const bright = depth === 1 ? 0.1 + 0.4 * Math.random() * Math.random() : light * 0.35;
+    out.push({ path: fork, from: k / n, depth, light: bright });
+    if (depth < 2 && m > 14) branch(fork, step, forky, 2, bright, out);
   }
 }
 
@@ -80,14 +120,15 @@ export function strike(
   life = 0.55,
 ): Bolt {
   const length = Math.hypot(x1 - x0, y1 - y0);
-  const path = jag(x0, y0, x1, y1, 0.17, length > 80 ? 6 : 4);
+  const step = Math.min(7, Math.max(1.8, length / 18));
+  const path = lay(walk(Math.max(4, Math.round((length / step) * 0.9)), step, 0), x0, y0, x1, y1);
   const forks: Fork[] = [];
-  if (forky > 0) branch(path, length, forky, 1, forks);
+  if (forky > 0) branch(path, step, forky, 1, 1, forks);
   const spark = life < 0.2;
   const strokes = [0];
   if (!spark) {
-    strokes.push(rand(0.06, 0.1));
-    if (Math.random() < 0.7) strokes.push(rand(0.15, 0.24));
+    strokes.push(rand(0.05, 0.08));
+    if (Math.random() < 0.7) strokes.push(rand(0.12, 0.17));
   }
   return {
     path,
@@ -104,6 +145,7 @@ export function strike(
 /** How bright the bolt is now, 0..1: dim while the leader feels its way, then a flash for each
  *  return stroke, each fading fast. */
 export function brightness(b: Bolt) {
+  if (b.retract) return 0.45 * Math.min(1, (1 - b.age / b.life) * 5);
   if (b.age < b.lead) return 0.3;
   const t = b.age - b.lead;
   let v = 0;
@@ -199,9 +241,13 @@ export function drawBolts(g: CanvasRenderingContext2D, bolts: Bolt[]) {
   for (const b of bolts) {
     const leading = b.age < b.lead;
     const reach = b.lead > 0 ? Math.min(1, b.age / b.lead) : 1;
-    const shape = leading ? growing(b, reach) : shapeOf(b, strokeOf(b));
+    const shape = b.retract
+      ? growing(b, 1 - b.age / b.life)
+      : leading
+        ? growing(b, reach)
+        : shapeOf(b, strokeOf(b));
     // The afterglow: the channel stays faintly on, violet, after the flash.
-    const after = leading ? 0 : 1 - b.age / b.life;
+    const after = leading || b.retract ? 0 : 1 - b.age / b.life;
     if (after > 0 && b.width > 1.2) {
       g.lineWidth = b.width * 2.4;
       g.globalAlpha = 0.22 * after;

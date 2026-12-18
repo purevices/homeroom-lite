@@ -1,13 +1,16 @@
 import { nextFrame, cancelFrame, interval, whenIdle } from "./frames";
 import { useEffect, useRef } from "react";
 import { PowerEngine } from "./PowerEngine";
+import { PowerGpu } from "./PowerGpu";
+import { PowerPaint } from "./PowerPaint";
 import { powerSound } from "../audio/sounds";
 import { warmIce } from "./burn";
 import { setAltFire, setIgniter, useAwake, usePower } from "./powers";
 import type { ThemeId } from "../themes";
 import styles from "./PowerLayer.module.css";
 
-// The powers' canvas over the window (what each power does is in PowerEngine.ts). While a power is on,
+// The powers' canvas over the window (what each power does is in PowerEngine.ts). Drawn on the graphics
+// card (PowerGpu.ts) where there is one, with sprites on plain canvases where there is not. While a power is on,
 // a clear sheet over the app takes the cursor so a press plays the power instead of clicking. Hold Alt
 // and the sheet lets clicks through to the app (the power rests until Alt comes up).
 
@@ -16,6 +19,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
   const power = usePower();
   const awake = useAwake();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const gpuRef = useRef<HTMLCanvasElement>(null);
   const softRef = useRef<HTMLCanvasElement>(null);
   const cursorRef = useRef<HTMLCanvasElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -31,6 +35,36 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
     if (!canvas || !sheet || !g || !soft || !art) return;
     const e = new PowerEngine();
     engine.current = e;
+    // Got ready when a power is first picked: the shaders take a moment to build, in the background.
+    let gpu: PowerGpu | null | undefined;
+    let paint: PowerPaint | null = null;
+    const fallBack = () => {
+      gpu?.dispose();
+      gpu = paint = null;
+      e.gpu = false;
+      if (gpuRef.current) gpuRef.current.style.display = "none";
+    };
+    const ready = () => {
+      if (gpu === null) return false;
+      if (gpu === undefined) {
+        if (!e.power && !e.charred()) return false;
+        gpu = gpuRef.current ? PowerGpu.create(gpuRef.current) : null;
+        return false;
+      }
+      if (gpu.lost) {
+        // The card was reset or taken away: back to the sprites, for good.
+        fallBack();
+        return false;
+      }
+      if (paint) return true;
+      if (!gpu.ready()) return false;
+      paint = new PowerPaint(e, gpu);
+      for (const c of [g, soft]) {
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+      }
+      return true;
+    };
     let dpr = 1;
     let w = 0;
     let h = 0;
@@ -44,8 +78,8 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
     let fast = 0;
     const fit = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      w = window.innerWidth;
-      h = window.innerHeight;
+      w = Math.max(1, window.innerWidth);
+      h = Math.max(1, window.innerHeight);
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       soft.canvas.width = Math.ceil(canvas.width / 2);
@@ -70,6 +104,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
         art.clearRect(0, 0, half * 2, half * 2);
       }
       art.setTransform(dpr, 0, 0, dpr, half - e.pointer.x * dpr, half - e.pointer.y * dpr);
+      paint?.cursor(art, dpr);
       e.drawPointer(art);
       place();
     };
@@ -82,6 +117,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
         slow = Math.max(0, slow - gap * 0.5);
       }
       if (slow > 1) {
+        if (paint) gpu?.lower();
         e.quality = Math.max(0.4, e.quality - 0.15);
         slow = 0;
       } else if (fast > 4) {
@@ -100,25 +136,37 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       last = at;
       const now = performance.now();
       if (wasAnimating && gap < 0.25) tune(gap);
+      let usingCard = false;
       try {
         // Big steps only happen while just the char is fading; the particles take small ones.
-        e.step(e.lively() ? Math.min(dt, 0.05) : dt, w, h, now);
+        const step = e.lively() ? Math.min(dt, 0.05) : dt;
+        e.step(step, w, h, now);
+        usingCard = !!gpu;
+        const onCard = ready();
+        usingCard = onCard;
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
         g.globalAlpha = 1;
         g.globalCompositeOperation = "source-over";
         g.filter = "none";
-        g.clearRect(0, 0, w, h);
-        e.draw(g, dpr, soft);
-        drawCursor();
+        if (onCard && paint) {
+          drawCursor();
+          paint.draw(g, step, dpr);
+        } else {
+          g.clearRect(0, 0, w, h);
+          e.draw(g, dpr, soft);
+          drawCursor();
+        }
       } catch (err) {
         // One bad frame must not stop the layer for good.
         console.error(err);
+        if (usingCard) fallBack();
         // And must not leave a clip or transform behind for the next.
         g.reset();
+        soft.reset();
         art.reset();
       }
-      if (e.lively()) {
-        if (e.quiet()) {
+      if (e.lively() || (paint && gpu?.busy)) {
+        if (e.quiet() && !(paint && gpu?.busy)) {
           // A power on and nothing moving but the cursor art: 30 frames a second is plenty until the
           // cursor moves again (which asks for a frame at once).
           timer = window.setTimeout(() => tick(), 33);
@@ -178,6 +226,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       start();
     });
     const onMove = (ev: PointerEvent) => {
+      if (!ev.isPrimary) return;
       // An Alt let go while another window had the keys.
       if (e.paused && !ev.altKey) pass(false);
       // The mouse reports several times a refresh; they come in one event, each with its own time.
@@ -188,18 +237,18 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       start();
     };
     const onDown = (ev: PointerEvent) => {
-      if (ev.button !== 0 || e.paused || !e.power) return;
+      if (!ev.isPrimary || ev.button !== 0 || e.pointer.down || e.paused || !e.power) return;
       powerSound.press(e.power, ev.clientX);
-      const c = e.pointer;
-      c.down = true;
-      e.track(ev.clientX, ev.clientY, ev.timeStamp);
+      e.beginPress(ev.clientX, ev.clientY, ev.timeStamp);
       place();
       sheet.setPointerCapture(ev.pointerId);
       start();
     };
-    const onUp = () => {
-      e.pointer.down = false;
+    const onUp = (ev: PointerEvent) => {
+      if (!ev.isPrimary || ev.button !== 0 || !e.pointer.down) return;
+      e.endPress(ev.clientX, ev.clientY, ev.timeStamp);
       powerSound.release();
+      start();
     };
     const onCancel = () => {
       // Browsers also release capture after a normal pointerup. Keep that burst.
@@ -238,6 +287,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       window.clearTimeout(timer);
       cancel();
       e.clear();
+      gpu?.dispose();
       engine.current = null;
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onMove);
@@ -257,8 +307,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
     const e = engine.current;
     if (!e) return;
     if (e.power !== power) powerSound.choose(power);
-    e.power = power;
-    e.cancelPress();
+    e.selectPower(power, performance.now());
     if (!power) {
       e.paused = false;
       if (sheetRef.current) delete sheetRef.current.dataset["pass"];
@@ -285,6 +334,7 @@ export function PowerLayer({ theme }: { theme: ThemeId }) {
       {/* Over the app: the glass must not picture these as if they lay behind it (and redrawing
           the whole window into every moving glass is what stalled the awakenings). */}
       <canvas ref={canvasRef} className={styles.layer} aria-hidden data-glass-skip="" />
+      <canvas ref={gpuRef} className={styles.layer} aria-hidden data-glass-skip="" />
       <canvas ref={cursorRef} className={styles.cursor} aria-hidden data-glass-skip="" />
       <canvas ref={softRef} className={styles.layer} aria-hidden data-glass-skip="" />
       <div

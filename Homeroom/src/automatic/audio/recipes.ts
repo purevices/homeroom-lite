@@ -5,7 +5,22 @@ import type { Clip } from "./clips";
 // a contact, a body under it, and loose crackle after it. Nothing here is a pitched note.
 export type UiCue = "tap" | "step" | "on" | "off" | "open" | "theme";
 type Stage = "hit" | "cast" | "ready" | "rise" | "land";
-export type Cue = UiCue | PowerKind | `${PowerKind}-${Stage}`;
+export type Combo =
+  | "ball"
+  | "thunder"
+  | "freeze"
+  | "static"
+  | "maelstrom"
+  | "halo"
+  | "collapse"
+  | "spall"
+  | "recall"
+  | "giveback"
+  | "vortex";
+/** Fire's own moments beyond the shared stages: thrown, let go, steam, a crack in hot ice, blown out. */
+export type FireFx =
+  "throw" | "out" | "steam" | "sizzle" | "shock" | "snuff" | "whirl" | "pop" | "fly" | "burn";
+export type Cue = UiCue | PowerKind | `${PowerKind}-${Stage}` | `combo-${Combo}` | `fire-${FireFx}`;
 export type Layer = {
   clip: Clip;
   /** Seconds after the sound starts. */
@@ -39,13 +54,13 @@ export const matter: Record<PowerKind, Matter> = {
     strike: "match",
     grain: "pop",
     fine: "snap",
-    body: "flame",
+    body: "whoosh",
     bodyRate: 1,
     weight: 0.34,
     crash: "pop",
     bed: "fire-bed",
     bedGain: 0.8,
-    rush: [9, 30],
+    rush: [7, 24],
   },
   lightning: {
     strike: "arc",
@@ -165,6 +180,40 @@ export function holdCrackle(power: PowerKind, seconds: number, charge: number, r
   return crackle(random, m, 1 + Math.floor(random() ** 2 * 3.4), 0, 0.09, 0.85);
 }
 
+/** Fire nobody is holding: how much of it to let through, by how long ago the fire was last used.
+ *  Full for a few seconds, then a murmur, then gone, so a burning page never fills a classroom. */
+export function attention(since: number) {
+  if (since > 60 || since < 0) return since < 0 ? 1 : 0;
+  const a = since < 4 ? 1 : 0.25 + 0.75 * Math.exp(-(since - 4) / 5);
+  return since > 40 ? a * Math.exp(-(since - 40) / 6) : a;
+}
+
+/** The loudest the background fire may get, against a full hold's beds (about -12 dB). */
+export const AMBIENT_MOST = 0.25;
+
+/** What the cards still burning and smouldering sound like. burn and ember are the scene's totals. */
+export function fireAmbience(burn: number, ember: number, since: number) {
+  const k = (v: number) => Math.max(0, Math.min(1, v));
+  const b = k(burn / 10);
+  const e = k((ember * 14) / 10);
+  const a = attention(since);
+  return {
+    /** Gains for the paper-burning bed and the ember bed. */
+    bed: 0.032 * Math.sqrt(b) * a,
+    embers: 0.03 * Math.sqrt(e) * a,
+    /** Crackles and ember ticks a second, and how loud. */
+    crackles: b > 0 ? 0.5 + 6 * b : 0,
+    ticks: e > 0 ? 0.3 + 1.2 * e : 0,
+    burns: b > 0 ? 0.2 + 1.2 * b : 0,
+    level: 0.3 * a,
+  };
+}
+
+/** One small run of loose crackle, for fire that is burning by itself. */
+export function looseCrackle(random: Random, gain: number): Layer[] {
+  return crackle(random, matter.fire, 1 + Math.floor(random() ** 2 * 3), 0, 0.09, gain);
+}
+
 export function compose(cue: Cue, random: Random = Math.random): Layer[] {
   const one = (clip: Clip, gain: number, at = 0, rate = 1, pan = 0): Layer => ({
     clip,
@@ -174,7 +223,156 @@ export function compose(cue: Cue, random: Random = Math.random): Layer[] {
     pan,
   });
   const wood = { grain: "pop", fine: "snap" } as const;
+  const scatter = (clip: Clip, count: number, length: number, gain: number, from = 0) =>
+    Array.from({ length: count }, (_, i) =>
+      one(
+        clip,
+        gain * between(random, 0.7, 1),
+        from + ((i + random()) * length) / count,
+        between(random, 0.86, 1.16),
+        between(random, -0.36, 0.36),
+      ),
+    );
+  const wood2 = matter.fire;
   switch (cue) {
+    case "fire":
+      // A match struck, and the gas behind it catching.
+      return [
+        one("match", 0.85),
+        one("ignite", 0.35, 0.03),
+        one("pop", 0.55, 0.004, 0.9),
+        ...crackle(random, wood2, 7, 0.03, 0.42, 0.75),
+      ];
+    case "fire-cast":
+      return [
+        one("match", 0.7),
+        one("ignite", 0.3, 0.05),
+        ...crackle(random, wood2, 4, 0.06, 0.25, 0.55, (u) => u),
+      ];
+    case "fire-throw":
+      return [
+        one("whoosh", 0.6, 0, between(random, 0.94, 1.0)),
+        one("ignite", 0.25),
+        ...crackle(random, wood2, 3, 0.02, 0.2, 0.5, (u) => u),
+      ];
+    case "fire-hit":
+      return [
+        one("pop", 0.9),
+        one("ignite", 0.3, 0.004, 1.15),
+        ...crackle(random, wood2, 9, 0.01, 0.36, 0.8),
+      ];
+    case "fire-land":
+      // A big bloom of flame: the whoomph, the roar going up, then it settling.
+      return [
+        one("ignite", 0.8, 0, 0.88),
+        one("match", 0.5, 0.006, 0.8),
+        one("pop", 0.7, 0.024, 0.7, -0.25),
+        one("surge", 0.4, 0.012),
+        one("settle", 0.35, 0.6),
+        ...crackle(random, wood2, 20, 0.04, 1, 0.9),
+      ];
+    case "fire-rise":
+      return [
+        one("surge", 0.5, 0.1, 0.85),
+        ...crackle(random, wood2, 30, 0, 0.88, 0.85, (u) => u ** 0.5).map((layer) => ({
+          ...layer,
+          gain: layer.gain * (0.25 + 0.75 * (layer.at / 0.88)),
+        })),
+      ];
+    case "fire-out":
+      return [
+        ...crackle(random, wood2, 2 + Math.floor(random() * 3), 0, 0.5, 0.5, (u) => u),
+        one("ember", 0.3, 0.3, between(random, 0.9, 1.2)),
+      ];
+    case "fire-steam":
+      return [
+        one("steam", 0.55),
+        one("sizzle", 0.3, 0.15),
+        ...scatter("sizzle", 2, 0.5, 0.18, 0.35),
+      ];
+    case "fire-sizzle":
+      return [one("sizzle", 0.4), ...scatter("ember", 2, 0.2, 0.22, 0.05)];
+    case "fire-shock":
+      return [
+        one("shard", 0.5),
+        one("shard", 0.42, 0.05, 1.1),
+        one("shard", 0.36, 0.11, 0.9),
+        one("ice", 0.45, 0.01),
+        one("sizzle", 0.3, 0.02),
+      ];
+    case "fire-snuff":
+      // A small fire blown out: a breath of air, a last hiss, ticks as it cools.
+      return [
+        one("gust", 0.28, 0, 1.25),
+        one("sizzle", 0.16, 0.03, 0.8),
+        one("ember", 0.3, 0.15, between(random, 0.9, 1.2)),
+        one("ember", 0.2, 0.3, between(random, 0.9, 1.2)),
+      ];
+    case "fire-whirl":
+      return [one("surge", 0.6), one("gust", 0.4, 0.05), one("whoosh", 0.3, 0.1, 0.85)];
+    case "fire-pop":
+      return [
+        one("pop", 0.7),
+        one("ignite", 0.25, 0.005, 1.1),
+        ...scatter("snap", 3, 0.1, 0.4, 0.01),
+      ];
+    case "fire-burn":
+      return [one("burn", between(random, 0.25, 0.5))];
+    case "fire-fly":
+      return [];
+    case "combo-ball":
+      return [
+        one("arc", 0.55),
+        one("ignite", 0.3, 0.02),
+        ...scatter("zap", 6, 0.4, 0.32),
+        one("pop", 0.6, 1.6),
+        ...scatter("snap", 3, 0.1, 0.4, 1.6),
+      ];
+    case "combo-thunder":
+      return [
+        one("thunder", 0.45, 0, 0.8),
+        ...scatter("zap", 5, 0.6, 0.36),
+        ...scatter("drip", 8, 1.2, 0.38, 0.28),
+        ...scatter("drop", 3, 1.2, 0.35, 0.36),
+      ];
+    case "combo-freeze":
+      return [
+        ...Array.from({ length: 6 }, (_, i) => one("ice", 0.4, i * 0.04, 1.1 - i * 0.04)),
+        one("crunch", 0.5, 0.26),
+      ];
+    case "combo-static":
+      return [...scatter("grit", 8, 0.5, 0.43), ...scatter("zap", 6, 0.5, 0.42)];
+    case "combo-maelstrom":
+      return [one("lake", 0.5, 0, 0.8), one("pull", 0.45, 0.05), one("splash", 0.3, 0.2)];
+    case "combo-halo":
+      return [one("ice", 0.5), ...scatter("shard", 10, 0.8, 0.38), one("deep", 0.2)];
+    case "combo-collapse":
+      return [
+        one("surge", 0.5, 0, 0.8),
+        one("pull", 0.5, 0.1),
+        one("ignite", 0.7, 0.88, 0.85),
+        one("pop", 0.7, 0.88),
+        one("settle", 0.4, 1.4),
+      ];
+    case "combo-spall":
+      return [
+        one("crunch", 0.8),
+        one("ice", 0.6, 0.01, 0.85),
+        ...Array.from({ length: 4 }, (_, i) => one("shard", 0.38, 0.18 + i * 0.065)),
+      ];
+    case "combo-recall":
+      return [
+        one("back", 0.6),
+        ...crackle(random, matter.lightning, 10, 0, 0.22, 0.85, Math.sqrt).map((l) => ({
+          ...l,
+          gain: l.gain * (0.25 + (0.75 * l.at) / 0.22),
+        })),
+        one("deep", 0.35, 0.22),
+      ];
+    case "combo-giveback":
+      return [one("pull", 0.5, 0, 1.2), one("zip", 0.4, 0.3), one("button", 0.3, 0.6)];
+    case "combo-vortex":
+      return [one("gust", 0.5, 0, 0.85), one("deep", 0.3), ...scatter("dust", 8, 0.65, 0.35)];
     case "tap":
       // Down, then the key coming back up.
       return [

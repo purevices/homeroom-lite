@@ -1,4 +1,5 @@
 import type { ThemeId } from "../themes";
+import { sceneWind } from "./powers";
 import { whenIdle } from "./frames";
 import { fragmentFor, layerFragment } from "./shaders";
 
@@ -14,9 +15,15 @@ export class SceneRenderer {
   private program: WebGLProgram;
   private buffer: WebGLBuffer | null = null;
   private complete: (sync?: boolean) => boolean;
-  private u!: Record<"res" | "time" | "i" | "accent" | "shade", WebGLUniformLocation | null>;
+  private u!: Record<
+    "res" | "time" | "i" | "accent" | "shade" | "wind",
+    WebGLUniformLocation | null
+  >;
   accent: [number, number, number] = [0.5, 0.7, 1];
   shade: Shade = null;
+  private wind = 0;
+  private last = 0;
+  private box?: DOMRect;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -54,6 +61,7 @@ export class SceneRenderer {
       i: at("uI"),
       accent: at("uAccent"),
       shade: at("uShade"),
+      wind: at("uWind"),
     };
     return true;
   }
@@ -64,6 +72,16 @@ export class SceneRenderer {
     gl.uniform2f(this.u.res, canvas.width, canvas.height);
     gl.uniform1f(this.u.time, time);
     gl.uniform1f(this.u.i, intensity);
+    if (this.u.wind) {
+      const now = performance.now();
+      if (!intensity || !this.box) this.box = canvas.getBoundingClientRect();
+      const target = intensity ? sceneWind(this.box, now) : 0;
+      this.wind = intensity
+        ? this.wind + (target - this.wind) * (1 - Math.exp(-Math.min(50, now - this.last) / 200))
+        : 0;
+      this.last = now;
+      gl.uniform1f(this.u.wind, this.wind);
+    }
     gl.uniform3f(this.u.accent, ...this.accent);
     const s = this.shade;
     // WebGL counts y from the bottom of the canvas.

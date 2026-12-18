@@ -10,6 +10,9 @@ export type PowerKind = "fire" | "water" | "ice" | "wind" | "lightning" | "void"
  *  rewind leaves it alone. */
 export type TouchKind = "fire" | "water" | "wind" | "ice" | "void";
 
+/** Smaller drops need faster air to pull their contact line free. */
+export const windThreshold = (radius: number) => 520 * Math.sqrt(2 / radius);
+
 /** A power reaching into the scene at one spot this frame. */
 export type Touch = {
   kind: TouchKind;
@@ -114,7 +117,21 @@ export function setToucher(f: Toucher | null) {
   toucher = f;
 }
 
+let gust: { touch: Touch; at: number } | undefined;
+
+/** Horizontal air at the hero, read only while its rain event is playing. */
+export function sceneWind(box: DOMRect, now: number) {
+  if (!gust || now - gust.at > 120) return 0;
+  const t = gust.touch;
+  const d = Math.hypot(
+    Math.max(0, box.left - t.x, t.x - box.right),
+    Math.max(0, box.top - t.y, t.y - box.bottom),
+  );
+  return Math.max(-1, Math.min(1, (t.vx * t.strength) / 900)) * Math.max(0, 1 - d / t.reach);
+}
+
 export function touchScene(t: Touch, dt: number) {
+  if (t.kind === "wind") gust = { touch: t, at: performance.now() };
   return toucher?.(t, dt) ?? 0;
 }
 

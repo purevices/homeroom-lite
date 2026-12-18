@@ -3,6 +3,8 @@
 //   dev/mock.html#page=teams&theme=storm&at=2-10:30&fx=1
 // page: home | teams | settings; theme: an id from src/automatic/themes.ts;
 // at: <weekday 0=Mon>-<HH:MM> on the Qatar clock.
+import { playCombo } from "./combos";
+import type { Combo } from "../src/automatic/audio/recipes";
 import type { DesktopState } from "../src/components/classbell/desktop";
 import { isMeetingLink } from "../src/automatic/links";
 
@@ -72,6 +74,11 @@ function fakeTime(at: string) {
 }
 
 export function installMock() {
+  const combo = new URLSearchParams(location.hash.slice(1)).get("combo");
+  if (combo) {
+    localStorage.setItem("homeroom.powers.controls-seen", "1");
+    void playCombo(combo as Combo);
+  }
   const at = options.get("at");
   if (at) fakeTime(at);
   const theme = options.get("theme");
